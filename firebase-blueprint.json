@@ -1,0 +1,684 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Class-safe student or teacher profile with zero email or phone fields and full visual customization.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "avatarId": { "type": "string", "minLength": 1, "maxLength": 24, "enum": ["indigo-owl", "teal-spark", "blue-comet", "gold-lion", "sky-falcon", "cyan-wave", "royal-lotus", "mint-fox"] },
+        "photoUrl": { "type": "string", "minLength": 0, "maxLength": 180000 },
+        "bannerId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "statusText": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "statusEmoji": { "type": "string", "minLength": 0, "maxLength": 8 },
+        "accentColor": { "type": "string", "enum": ["indigo", "teal", "gold", "rose", "sky", "violet"] },
+        "pronouns": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "favoriteSubject": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "role": { "type": "string", "enum": ["student", "teacher"] },
+        "classId": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "grade": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "section": { "type": "string", "minLength": 0, "maxLength": 10 },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "coins": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "lastStreakDate": { "type": "string", "minLength": 0, "maxLength": 10 },
+        "theme": { "type": "string", "enum": ["system", "light", "dark", "amoled"] },
+        "equippedFrame": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "equippedBadge": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "equippedEntry": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "isDeveloper": { "type": "boolean" },
+        "e2eePublicKey": { "type": "string", "minLength": 0, "maxLength": 512 },
+        "hideOnlineStatus": { "type": "boolean" },
+        "hideReadReceipts": { "type": "boolean" },
+        "hideTypingIndicator": { "type": "boolean" },
+        "allowCalls": { "type": "string", "enum": ["mutual", "nobody"] },
+        "allowStoryReplies": { "type": "string", "enum": ["everyone", "mutual", "nobody"] },
+        "hideLevelCoins": { "type": "boolean" },
+        "allowVideoComments": { "type": "string", "enum": ["everyone", "mutual", "nobody"] },
+        "defaultPostAudience": { "type": "string", "enum": ["everyone", "mutual", "private"] },
+        "defaultStoryAudience": { "type": "string", "enum": ["everyone", "mutual", "private"] },
+        "defaultTapeAudience": { "type": "string", "enum": ["everyone", "mutual", "private"] },
+        "defaultVideoAudience": { "type": "string", "enum": ["everyone", "mutual", "private"] },
+        "isPrivate": { "type": "boolean" },
+        "isOnline": { "type": "boolean" },
+        "lastSeenMs": { "type": "number" },
+        "petSpeciesId": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "petNickname": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "petStage": { "type": "integer" },
+        "petAccessory": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "banned": { "type": "boolean" },
+        "banReason": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "bannedBy": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "bannedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "avatarId", "role", "classId", "grade", "section", "xp", "level", "coins", "streak", "lastStreakDate", "theme", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Strict owner-only private account data isolating PII, bookmarks, pinned chats, starred messages, wallpaper, and block/homework state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "blockedUserIds": { "type": "array" },
+        "completedHomeworkIds": { "type": "array" },
+        "savedPostIds": { "type": "array" },
+        "pinnedChatIds": { "type": "array" },
+        "starredMessageIds": { "type": "array" },
+        "chatWallpaper": { "type": "string", "enum": ["default", "indigo", "teal", "warm", "grid"] },
+        "unlockedItems": { "type": "array" },
+        "quizHints": { "type": "integer" },
+        "streakFreezes": { "type": "integer" },
+        "xpBoostUntilMs": { "type": "number" },
+        "blurPreviews": { "type": "boolean" },
+        "blurOnInactiveTab": { "type": "boolean" },
+        "autoDeleteChats": { "type": "string", "enum": ["off", "24h", "7d"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "blockedUserIds", "completedHomeworkIds", "createdAt", "updatedAt"]
+    },
+    "DailyMission": {
+      "title": "DailyMission",
+      "description": "Per-day mission checklist synced for each user.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "checkedAnnouncements": { "type": "boolean" },
+        "sentMessage": { "type": "boolean" },
+        "completedHomework": { "type": "boolean" },
+        "claimedIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "checkedAnnouncements", "sentMessage", "completedHomework", "claimedIds", "updatedAt"]
+    },
+    "PlannerItem": {
+      "title": "PlannerItem",
+      "description": "Owner-only planner task or weekly timetable class slot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["task", "timetable"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "subject": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "dueDate": { "type": "string", "minLength": 0, "maxLength": 10 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "done": { "type": "boolean" },
+        "day": { "type": "string", "enum": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] },
+        "startTime": { "type": "string", "minLength": 0, "maxLength": 5 },
+        "endTime": { "type": "string", "minLength": 0, "maxLength": 5 },
+        "note": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "color": { "type": "string", "enum": ["indigo", "teal", "gold", "rose", "sky", "violet"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kind", "title", "subject", "dueDate", "priority", "done", "day", "startTime", "endTime", "note", "color", "createdAt", "updatedAt"]
+    },
+    "WalletEntry": {
+      "title": "WalletEntry",
+      "description": "Owner-only pocket money and budget entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["income", "expense", "saving"] },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "note": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "amount", "category", "note", "dateKey", "createdAt"]
+    },
+    "HealthLog": {
+      "title": "HealthLog",
+      "description": "Owner-only daily wellness log (water, sleep, active minutes, steps, mood).",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "waterGlasses": { "type": "integer" },
+        "sleepHours": { "type": "number" },
+        "activeMinutes": { "type": "integer" },
+        "steps": { "type": "integer" },
+        "mood": { "type": "string", "enum": ["Energized", "Happy", "Calm", "Tired", "Stressed"] },
+        "note": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "waterGlasses", "sleepHours", "activeMinutes", "steps", "mood", "note", "updatedAt"]
+    },
+    "ClassCode": {
+      "title": "ClassCode",
+      "description": "Secret join code lookup record. GET-only; never listable.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 12, "pattern": "^[A-Z0-9]+$" },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "grade": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "classId", "className", "grade", "section", "createdBy", "active", "createdAt"]
+    },
+    "Classroom": {
+      "title": "Classroom",
+      "description": "Top-level class container enforcing strict student isolation.",
+      "type": "object",
+      "properties": {
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "grade": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "joinCode": { "type": "string", "minLength": 4, "maxLength": 12 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classId", "name", "grade", "section", "joinCode", "teacherId", "createdAt"]
+    },
+    "ClassMember": {
+      "title": "ClassMember",
+      "description": "Verified membership entry acting as the Master Gate for all class subcollections.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "avatarId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "photoUrl": { "type": "string", "minLength": 0, "maxLength": 180000 },
+        "bannerId": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "statusText": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "statusEmoji": { "type": "string", "minLength": 0, "maxLength": 8 },
+        "accentColor": { "type": "string", "minLength": 0, "maxLength": 16 },
+        "pronouns": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "favoriteSubject": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "role": { "type": "string", "enum": ["student", "teacher"] },
+        "joinCode": { "type": "string", "minLength": 4, "maxLength": 12 },
+        "e2eePublicKey": { "type": "string", "minLength": 0, "maxLength": 512 },
+        "hideOnlineStatus": { "type": "boolean" },
+        "allowCalls": { "type": "string", "enum": ["mutual", "nobody"] },
+        "hideLevelCoins": { "type": "boolean" },
+        "isPrivate": { "type": "boolean" },
+        "isOnline": { "type": "boolean" },
+        "lastSeenMs": { "type": "number" },
+        "equippedFrame": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "equippedBadge": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "equippedEntry": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "isDeveloper": { "type": "boolean" },
+        "petSpeciesId": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "petNickname": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "petStage": { "type": "integer" },
+        "petAccessory": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "banned": { "type": "boolean" },
+        "banReason": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "bannedBy": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "bannedAtMs": { "type": "integer" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "avatarId", "role", "joinCode", "joinedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Teacher-published class announcement displayed on Home.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "classId", "authorId", "authorName", "title", "body", "pinned", "createdAt"]
+    },
+    "Homework": {
+      "title": "Homework",
+      "description": "Class homework item created by teachers and tracked per student.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "details": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "dueDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "classId", "subject", "title", "details", "dueDate", "authorId", "authorName", "createdAt"]
+    },
+    "Chat": {
+      "title": "Chat",
+      "description": "Direct message, group chat, or teacher-only announcement channel within a class.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "type": { "type": "string", "enum": ["dm", "group", "announcement"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participantIds": { "type": "array" },
+        "dmKey": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "lastMessageText": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "lastMessageSenderId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "encryptedKeys": { "type": "object" },
+        "isEncrypted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "classId", "type", "title", "description", "createdBy", "participantIds", "dmKey", "lastMessageText", "lastMessageSenderId", "lastMessageAt", "createdAt", "updatedAt"]
+    },
+    "ChatMemberState": {
+      "title": "ChatMemberState",
+      "description": "Stores each member's lastReadAt timestamp for real unread counts.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lastReadAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "lastReadAt"]
+    },
+    "TypingStatus": {
+      "title": "TypingStatus",
+      "description": "Ephemeral typing indicator document updated with debounce.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "isTyping": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "isTyping", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Chat message with optional compressed photo (<380KB), reply metadata, reactions, and read ticks.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "senderAvatarId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "senderRole": { "type": "string", "enum": ["student", "teacher"] },
+        "text": { "type": "string", "minLength": 0, "maxLength": 1500 },
+        "photoDataUrl": { "type": "string", "minLength": 0, "maxLength": 380000 },
+        "msgKind": { "type": "string", "enum": ["text", "photo", "gif", "meme", "file"] },
+        "gifId": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "memeTop": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "memeBottom": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "attachmentName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "attachmentType": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "attachmentSize": { "type": "integer" },
+        "attachmentDataUrl": { "type": "string", "minLength": 0, "maxLength": 380000 },
+        "replyToId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "replyToSender": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "replyToSnippet": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "reactions": { "type": "object" },
+        "readBy": { "type": "array" },
+        "isEncrypted": { "type": "boolean" },
+        "encVersion": { "type": "integer" },
+        "ciphertext": { "type": "string", "minLength": 0, "maxLength": 4000 },
+        "iv": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "senderPub": { "type": "string", "minLength": 0, "maxLength": 512 },
+        "encryptedPhoto": { "type": "string", "minLength": 0, "maxLength": 540000 },
+        "photoIv": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "expiresAtMs": { "type": "number" },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "chatId", "classId", "senderId", "senderName", "senderAvatarId", "senderRole", "text", "photoDataUrl", "replyToId", "replyToSender", "replyToSnippet", "reactions", "readBy", "deleted", "createdAt", "updatedAt"]
+    },
+    "MoodNote": {
+      "title": "MoodNote",
+      "description": "24-hour Instagram-style live Mood note bubble shared inside a class.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "avatarId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "photoUrl": { "type": "string", "minLength": 0, "maxLength": 180000 },
+        "emoji": { "type": "string", "minLength": 1, "maxLength": 8 },
+        "note": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "vibeTag": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "expiresAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "classId", "displayName", "avatarId", "emoji", "note", "expiresAtMs", "createdAt", "updatedAt"]
+    },
+    "Story": {
+      "title": "Story",
+      "description": "24-hour Instagram/WhatsApp-style photo or gradient text story with viewer tracking and reactions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorAvatarId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "authorPhotoUrl": { "type": "string", "minLength": 0, "maxLength": 180000 },
+        "authorRole": { "type": "string", "enum": ["student", "teacher"] },
+        "mediaType": { "type": "string", "enum": ["text", "photo"] },
+        "photoDataUrl": { "type": "string", "minLength": 0, "maxLength": 380000 },
+        "bgGradient": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "caption": { "type": "string", "minLength": 0, "maxLength": 220 },
+        "moodEmoji": { "type": "string", "minLength": 0, "maxLength": 8 },
+        "viewerIds": { "type": "array" },
+        "reactions": { "type": "object" },
+        "fontStyle": { "type": "string", "enum": ["classic", "bold", "italic", "mono"] },
+        "audience": { "type": "string", "enum": ["all", "mutual"] },
+        "pollQuestion": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "pollOptions": { "type": "array" },
+        "pollVotes": { "type": "object" },
+        "expiresAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "classId", "authorId", "authorName", "authorAvatarId", "authorPhotoUrl", "authorRole", "mediaType", "photoDataUrl", "bgGradient", "caption", "moodEmoji", "viewerIds", "reactions", "expiresAtMs", "createdAt"]
+    },
+    "FeedPost": {
+      "title": "FeedPost",
+      "description": "Campus feed post supporting photos, text cards, polls, Doubt Board, anonymous Kindness Wall, and Lost & Found.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "category": { "type": "string", "enum": ["post", "doubt", "kindness", "lostfound"] },
+        "isAnonymous": { "type": "boolean" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorAvatarId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "authorPhotoUrl": { "type": "string", "minLength": 0, "maxLength": 180000 },
+        "authorRole": { "type": "string", "enum": ["student", "teacher"] },
+        "caption": { "type": "string", "minLength": 0, "maxLength": 1200 },
+        "photoDataUrl": { "type": "string", "minLength": 0, "maxLength": 380000 },
+        "videoDataUrl": { "type": "string", "minLength": 0, "maxLength": 740000 },
+        "bgGradient": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "subjectTag": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "locationTag": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "lostFoundStatus": { "type": "string", "enum": ["none", "lost", "found", "resolved"] },
+        "pollQuestion": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "pollOptions": { "type": "array" },
+        "pollVotes": { "type": "object" },
+        "reactions": { "type": "object" },
+        "moodTag": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "codeSnippet": { "type": "string", "minLength": 0, "maxLength": 1200 },
+        "likedBy": { "type": "array" },
+        "commentCount": { "type": "integer" },
+        "solved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "classId", "category", "isAnonymous", "authorId", "authorName", "authorAvatarId", "authorPhotoUrl", "authorRole", "caption", "photoDataUrl", "bgGradient", "subjectTag", "locationTag", "lostFoundStatus", "pollQuestion", "pollOptions", "pollVotes", "likedBy", "commentCount", "solved", "createdAt", "updatedAt"]
+    },
+    "PostAudit": {
+      "title": "PostAudit",
+      "description": "Teacher-and-author-only real identity record for anonymous Kindness Wall posts.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "realAuthorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "realAuthorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "classId", "realAuthorId", "realAuthorName", "createdAt"]
+    },
+    "PostComment": {
+      "title": "PostComment",
+      "description": "Comment under a campus feed post.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorAvatarId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "authorPhotoUrl": { "type": "string", "minLength": 0, "maxLength": 180000 },
+        "authorRole": { "type": "string", "enum": ["student", "teacher"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "postId", "classId", "authorId", "authorName", "authorAvatarId", "authorPhotoUrl", "authorRole", "text", "createdAt"]
+    },
+    "SafetyReport": {
+      "title": "SafetyReport",
+      "description": "Student/teacher safety report visible only to the reporter and class teachers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetUserId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetChatId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "targetMessageId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "reason": { "type": "string", "enum": ["bullying", "inappropriate", "spam", "safety", "other"] },
+        "details": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "classId", "reporterId", "targetUserId", "targetChatId", "targetMessageId", "reason", "details", "status", "createdAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "School or coaching organization with join code and member roster.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 70 },
+        "schoolType": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "joinCode": { "type": "string", "minLength": 4, "maxLength": 12 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "memberIds": { "type": "array" },
+        "memberCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "joinCode", "ownerId", "memberIds", "createdAt", "updatedAt"]
+    },
+    "OrgCode": {
+      "title": "OrgCode",
+      "description": "GET-only lookup mapping an organization join code to its organization ID.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 12 },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 70 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "orgId", "name", "ownerId", "active", "createdAt"]
+    },
+    "OrgMember": {
+      "title": "OrgMember",
+      "description": "Member roster record within a school organization.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "role": { "type": "string", "enum": ["owner", "teacher", "student"] },
+        "grade": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "rollNo": { "type": "string", "minLength": 0, "maxLength": 16 },
+        "isDeveloper": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "joinedAt"]
+    },
+    "CampusVideo": {
+      "title": "CampusVideo",
+      "description": "Community short Tape (<= 60s) or long Video (<= 30m) item with safe HTTPS link or small compressed clip.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "kind": { "type": "string", "enum": ["tape", "video"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorAvatarId": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "authorPhotoUrl": { "type": "string", "minLength": 0, "maxLength": 180000 },
+        "authorRole": { "type": "string", "enum": ["student", "teacher"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 600 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "videoUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "videoDataUrl": { "type": "string", "minLength": 0, "maxLength": 740000 },
+        "thumbnailDataUrl": { "type": "string", "minLength": 0, "maxLength": 200000 },
+        "durationSec": { "type": "integer" },
+        "likedBy": { "type": "array" },
+        "savedBy": { "type": "array" },
+        "viewCount": { "type": "integer" },
+        "chapters": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "classId", "kind", "authorId", "authorName", "authorAvatarId", "authorPhotoUrl", "authorRole", "title", "description", "category", "videoUrl", "videoDataUrl", "thumbnailDataUrl", "durationSec", "likedBy", "savedBy", "viewCount", "chapters", "createdAt"]
+    },
+    "AiQuota": {
+      "title": "AiQuota",
+      "description": "Strict owner-only daily NEO AI generation counter (max 3 images and 3 videos per day).",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "imagesUsed": { "type": "integer" },
+        "videosUsed": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "imagesUsed", "videosUsed", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Class-safe profile documents (zero email/phone)."
+    },
+    "/userPrivate/{uid}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Strict owner-only PII vault (email, blocked users, homework completion, saved posts, pinned chats, starred messages, wallpaper)."
+    },
+    "/users/{uid}/missions/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyMission" },
+      "description": "Owner-only daily mission tracking."
+    },
+    "/users/{uid}/plannerItems/{itemId}": {
+      "schema": { "$ref": "#/entities/PlannerItem" },
+      "description": "Strict owner-only personal planner tasks and weekly timetable slots."
+    },
+    "/users/{uid}/walletEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/WalletEntry" },
+      "description": "Strict owner-only personal money tracker entries."
+    },
+    "/users/{uid}/healthLogs/{dateKey}": {
+      "schema": { "$ref": "#/entities/HealthLog" },
+      "description": "Strict owner-only daily wellness logs."
+    },
+    "/users/{uid}/aiQuota/{dateKey}": {
+      "schema": { "$ref": "#/entities/AiQuota" },
+      "description": "Strict owner-only daily NEO AI image/video generation quota (3 images/day, 3 videos/day)."
+    },
+    "/classCodes/{code}": {
+      "schema": { "$ref": "#/entities/ClassCode" },
+      "description": "GET-only lookup for valid teacher-issued class join codes."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/Classroom" },
+      "description": "Class metadata."
+    },
+    "/classes/{classId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/ClassMember" },
+      "description": "Verified class membership Master Gate."
+    },
+    "/classes/{classId}/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Class announcements posted by teachers."
+    },
+    "/classes/{classId}/homework/{homeworkId}": {
+      "schema": { "$ref": "#/entities/Homework" },
+      "description": "Pending class homework posted by teachers."
+    },
+    "/classes/{classId}/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/Chat" },
+      "description": "1:1 DM, group chat, and announcement channel metadata."
+    },
+    "/classes/{classId}/chats/{chatId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/ChatMemberState" },
+      "description": "Per-member lastReadAt cursor for unread badge counts."
+    },
+    "/classes/{classId}/chats/{chatId}/typing/{uid}": {
+      "schema": { "$ref": "#/entities/TypingStatus" },
+      "description": "Real-time typing indicators per chat participant."
+    },
+    "/classes/{classId}/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Chat messages with compressed photo data URLs, replies, reactions, and read receipts."
+    },
+    "/classes/{classId}/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/Story" },
+      "description": "24-hour class Momentos/stories with views, polls, and emoji reactions."
+    },
+    "/classes/{classId}/moodNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/MoodNote" },
+      "description": "24-hour class Mood bubble notes."
+    },
+    "/classes/{classId}/posts/{postId}": {
+      "schema": { "$ref": "#/entities/FeedPost" },
+      "description": "Campus feed posts, polls, doubts, kindness notes, and lost & found items."
+    },
+    "/classes/{classId}/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/PostComment" },
+      "description": "Real-time comments on campus feed posts."
+    },
+    "/classes/{classId}/postAudit/{postId}": {
+      "schema": { "$ref": "#/entities/PostAudit" },
+      "description": "Teacher-and-author-only real author audit for anonymous Kindness Wall posts."
+    },
+    "/classes/{classId}/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/SafetyReport" },
+      "description": "Safety reports readable by reporter and class teachers."
+    },
+    "/classes/{classId}/videos/{videoId}": {
+      "schema": { "$ref": "#/entities/CampusVideo" },
+      "description": "Tape (1-min vertical clips) and Video (long videos up to 30m) community library."
+    },
+    "/orgCodes/{code}": {
+      "schema": { "$ref": "#/entities/OrgCode" },
+      "description": "GET-only lookup for valid school organization join codes."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "School organization metadata and member roster list."
+    },
+    "/organizations/{orgId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/OrgMember" },
+      "description": "Role-gated organization membership records."
+    },
+    "/quizRooms/{roomCode}": {
+      "schema": { "type": "object" },
+      "description": "Classmates-only 6-digit multiplayer quiz rooms (1v1 Duel, Team Battle, Class Tournament up to 30)."
+    },
+    "/quizRooms/{roomCode}/players/{uid}": {
+      "schema": { "type": "object" },
+      "description": "Owner-only quiz room player roster and score tracking."
+    },
+    "/quizRooms/{roomCode}/answers/{answerKey}": {
+      "schema": { "type": "object" },
+      "description": "Immutable single-submission answer ledger keyed by {qIndex}_{uid}."
+    }
+  }
+}

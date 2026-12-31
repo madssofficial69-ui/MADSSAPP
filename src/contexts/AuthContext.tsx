@@ -1,0 +1,1484 @@
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  doc,
+  getDoc,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isValidUsername,
+  normalizeUsername,
+  OperationType,
+  usernameToInternalEmail,
+} from '../lib/firebase';
+import {
+  computeLevelFromXp,
+  DEFAULT_SCHOOL_ID,
+  DEFAULT_SCHOOL_JOIN_CODE,
+  generateClassCode,
+  generateId,
+  getTodayDateKey,
+  getYesterdayDateKey,
+  type AccentColorId,
+  type AvatarId,
+  type BannerId,
+  type ChatWallpaperId,
+  type ClassCodeDoc,
+  type Classroom,
+  type ThemePreference,
+  type UserPrivate,
+  type UserProfile,
+} from '../lib/types';
+import { canModerate, isDeveloperEmail, SHOP_ITEMS, VALID_BADGE_IDS, VALID_ENTRY_IDS, VALID_FRAME_IDS } from '../lib/rewards';
+import { ensureUserKeyPair } from '../lib/e2ee';
+import { logHistoryEvent } from '../lib/activityHistory';
+import { hashEmail } from '../lib/moderation';
+
+interface AuthContextValue {
+  authReady: boolean;
+  firebaseUser: User | null;
+  profile: UserProfile | null;
+  privateData: UserPrivate | null;
+  classroom: Classroom | null;
+  profileLoading: boolean;
+  authError: string | null;
+  signIn: (usernameOrEmail: string, password: string) => Promise<void>;
+  signUp: (params: {
+    username: string;
+    password: string;
+    displayName?: string;
+    avatarId?: AvatarId;
+  }) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
+  sendResetEmail: (email: string) => Promise<void>;
+  logout: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
+  joinClassWithCode: (rawCode: string) => Promise<void>;
+  createClassAsTeacher: (params: {
+    name: string;
+    grade: string;
+    section: string;
+    customCode?: string;
+  }) => Promise<Classroom>;
+  updateProfileAppearance: (params: {
+    displayName?: string;
+    avatarId?: AvatarId;
+    photoUrl?: string;
+    bannerId?: BannerId;
+    bio?: string;
+    statusText?: string;
+    statusEmoji?: string;
+    accentColor?: AccentColorId;
+    pronouns?: string;
+    favoriteSubject?: string;
+    isPrivate?: boolean;
+    theme?: ThemePreference;
+    petSpeciesId?: string;
+    petNickname?: string;
+    petStage?: number;
+    petAccessory?: string;
+  }) => Promise<void>;
+  banMember: (targetUid: string, reason: string) => Promise<void>;
+  unbanMember: (targetUid: string) => Promise<void>;
+  toggleBlockUser: (targetUid: string) => Promise<boolean>;
+  toggleHomeworkComplete: (homeworkId: string) => Promise<boolean>;
+  toggleSavedPost: (postId: string) => Promise<boolean>;
+  togglePinnedChat: (chatId: string) => Promise<boolean>;
+  toggleStarredMessage: (messageId: string) => Promise<boolean>;
+  setChatWallpaper: (wallpaper: ChatWallpaperId) => Promise<void>;
+  updatePrivacySettings: (patch: {
+    hideOnlineStatus?: boolean;
+    hideReadReceipts?: boolean;
+    hideTypingIndicator?: boolean;
+    allowCalls?: 'mutual' | 'nobody';
+    allowStoryReplies?: 'everyone' | 'mutual' | 'nobody';
+    blurPreviews?: boolean;
+    blurOnInactiveTab?: boolean;
+    autoDeleteChats?: 'off' | '24h' | '7d';
+    hideLevelCoins?: boolean;
+    allowVideoComments?: 'everyone' | 'mutual' | 'nobody';
+    defaultPostAudience?: 'everyone' | 'mutual' | 'private';
+    defaultStoryAudience?: 'everyone' | 'mutual' | 'private';
+    defaultTapeAudience?: 'everyone' | 'mutual' | 'private';
+    defaultVideoAudience?: 'everyone' | 'mutual' | 'private';
+  }) => Promise<void>;
+  awardXpAndCoins: (xpDelta: number, coinsDelta: number) => Promise<void>;
+  spendCoins: (amount: number) => Promise<boolean>;
+  purchaseShopItem: (itemId: string) => Promise<{ ok: boolean; message: string }>;
+  equipCosmetic: (slot: 'frame' | 'badge' | 'entry', itemId: string) => Promise<boolean>;
+  consumeQuizHint: () => Promise<boolean>;
+  e2eeFingerprint: string;
+  publishE2eePublicKey: (publicKeyString: string, fingerprint: string) => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [privateData, setPrivateData] = useState<UserPrivate | null>(null);
+  const [classroom, setClassroom] = useState<Classroom | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [e2eeFingerprint, setE2eeFingerprint] = useState<string>('');
+  const autoJoiningRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setProfile(null);
+        setPrivateData(null);
+        setClassroom(null);
+        setProfileLoading(false);
+      }
+    });
+    return unsub;
+  }, []);
+
+  // Subscribe to users/{uid} & userPrivate/{uid} when signed in
+  const uid = firebaseUser?.uid ?? null;
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    setProfileLoading(true);
+    setAuthError(null);
+
+    const userRef = doc(db, 'users', uid);
+    const privRef = doc(db, 'userPrivate', uid);
+
+    const unsubUser = onSnapshot(
+      userRef,
+      (snap) => {
+        if (snap.exists()) {
+          setProfile(snap.data() as UserProfile);
+        } else {
+          setProfile(null);
+        }
+        setProfileLoading(false);
+      },
+      (err) => {
+        const info = handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+        setAuthError(info.error);
+        setProfileLoading(false);
+      }
+    );
+
+    const unsubPriv = onSnapshot(
+      privRef,
+      (snap) => {
+        if (snap.exists()) {
+          setPrivateData(snap.data() as UserPrivate);
+        } else {
+          setPrivateData(null);
+        }
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.GET, `userPrivate/${uid}`);
+      }
+    );
+
+    return () => {
+      unsubUser();
+      unsubPriv();
+    };
+  }, [authReady, uid]);
+
+  // Fetch classroom metadata whenever classId changes
+  const classId = profile?.classId || '';
+  useEffect(() => {
+    if (!authReady || !uid || !classId) {
+      setClassroom(null);
+      return;
+    }
+    let active = true;
+    const ref = doc(db, 'classes', classId);
+    getDoc(ref)
+      .then((snap) => {
+        if (!active) return;
+        setClassroom(snap.exists() ? (snap.data() as Classroom) : null);
+      })
+      .catch((err) => {
+        handleFirestoreError(err, OperationType.GET, `classes/${classId}`);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authReady, uid, classId]);
+
+  // Live online presence heartbeat on classes/{classId}/members/{uid}
+  const hideOnline = Boolean(profile?.hideOnlineStatus);
+  useEffect(() => {
+    if (!authReady || !uid || !classId) return;
+    const memberRef = doc(db, 'classes', classId, 'members', uid);
+    let disposed = false;
+
+    // Ensure the official Verified Gmail accounts display their Verified checkmark badge
+    if (isDeveloperEmail(firebaseUser?.email) && profile?.isDeveloper !== true) {
+      updateDoc(doc(db, 'users', uid), { isDeveloper: true, updatedAt: serverTimestamp() }).catch(() => {});
+      updateDoc(memberRef, { isDeveloper: true }).catch(() => {});
+    }
+
+    const writePresence = (isOnline: boolean) => {
+      if (disposed) return;
+      updateDoc(memberRef, {
+        isOnline: hideOnline ? false : isOnline,
+        hideOnlineStatus: hideOnline,
+        lastSeenMs: Date.now(),
+      }).catch(() => {
+        // Ignore transient offline/unmounted presence write errors
+      });
+    };
+
+    if (hideOnline) {
+      writePresence(false);
+    } else if (document.visibilityState === 'visible') {
+      writePresence(true);
+    }
+
+    const interval = window.setInterval(() => {
+      if (!hideOnline && document.visibilityState === 'visible') {
+        writePresence(true);
+      }
+    }, 45_000);
+
+    const handleVisibility = () => {
+      writePresence(document.visibilityState === 'visible');
+    };
+    const handleUnload = () => {
+      writePresence(false);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('beforeunload', handleUnload);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('beforeunload', handleUnload);
+    };
+  }, [authReady, uid, classId, hideOnline]);
+
+  // Public developer badges are intentionally disabled for stealth admin access.
+
+  // Auto-ensure and publish ECDH P-256 public key for end-to-end encrypted chats
+  const existingPub = profile?.e2eePublicKey ?? '';
+  useEffect(() => {
+    if (!authReady || !uid || !classId) return;
+    let active = true;
+    ensureUserKeyPair(uid)
+      .then((info) => {
+        if (!active || !info) return;
+        setE2eeFingerprint(info.fingerprint);
+        if (existingPub !== info.publicKeyString) {
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'users', uid), {
+            e2eePublicKey: info.publicKeyString,
+            updatedAt: serverTimestamp(),
+          });
+          batch.update(doc(db, 'classes', classId, 'members', uid), {
+            e2eePublicKey: info.publicKeyString,
+          });
+          batch.commit().catch(() => {
+            // Non-fatal if rules aren't deployed yet
+          });
+        }
+      })
+      .catch(() => {
+        // Ignore Web Crypto failure gracefully
+      });
+    return () => {
+      active = false;
+    };
+  }, [authReady, uid, classId, existingPub]);
+
+  const publishE2eePublicKey = useCallback(
+    async (publicKeyString: string, fingerprint: string) => {
+      if (!auth.currentUser) return;
+      const currentUid = auth.currentUser.uid;
+      setE2eeFingerprint(fingerprint);
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', currentUid), {
+        e2eePublicKey: publicKeyString,
+        updatedAt: serverTimestamp(),
+      });
+      if (profile?.classId) {
+        batch.update(doc(db, 'classes', profile.classId, 'members', currentUid), {
+          e2eePublicKey: publicKeyString,
+        });
+      }
+      await batch.commit();
+    },
+    [profile?.classId]
+  );
+
+  // Automatically attach any existing account with no classId to the shared school workspace
+  useEffect(() => {
+    if (!authReady || !uid || !profile || profile.classId) return;
+    if (autoJoiningRef.current === uid) return;
+    autoJoiningRef.current = uid;
+
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+
+    batch.set(doc(db, 'classes', DEFAULT_SCHOOL_ID, 'members', uid), {
+      uid,
+      displayName: profile.displayName,
+      avatarId: profile.avatarId,
+      role: profile.role === 'teacher' ? 'teacher' : 'student',
+      joinCode: DEFAULT_SCHOOL_JOIN_CODE,
+      joinedAt: now,
+    });
+
+    batch.update(doc(db, 'users', uid), {
+      classId: DEFAULT_SCHOOL_ID,
+      grade: profile.grade || 'School',
+      section: profile.section || 'All',
+      updatedAt: now,
+    });
+
+    batch.commit().catch((err) => {
+      autoJoiningRef.current = null;
+      const info = handleFirestoreError(
+        err,
+        OperationType.WRITE,
+        `classes/${DEFAULT_SCHOOL_ID}/members/${uid}`
+      );
+      setAuthError(info.error);
+    });
+  }, [authReady, uid, profile]);
+
+  const checkIfEmailBanned = useCallback(async (email: string | null | undefined) => {
+    const clean = (email ?? '').trim().toLowerCase();
+    if (!clean) return false;
+    try {
+      const h = await hashEmail(clean);
+      if (!h) return false;
+      const snap = await getDoc(doc(db, 'bannedEmails', h));
+      return snap.exists();
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const signIn = useCallback(async (usernameOrEmail: string, password: string) => {
+    const trimmed = usernameOrEmail.trim();
+    const internalEmail = trimmed.includes('@')
+      ? trimmed
+      : (() => {
+          if (!isValidUsername(trimmed)) {
+            throw new Error('Use 3–24 letters, numbers, dots, hyphens, or underscores for your username.');
+          }
+          return usernameToInternalEmail(trimmed);
+        })();
+    const cred = await signInWithEmailAndPassword(auth, internalEmail, password);
+    const isBannedEmail = await checkIfEmailBanned(cred.user.email || internalEmail);
+    if (isBannedEmail) {
+      await signOut(auth);
+      throw new Error('This account has been permanently blocked from MADSSAPP.');
+    }
+  }, [checkIfEmailBanned]);
+
+  const signUp = useCallback(
+    async ({
+      username,
+      password,
+      displayName,
+      avatarId,
+    }: {
+      username: string;
+      password: string;
+      displayName?: string;
+      avatarId?: AvatarId;
+    }) => {
+      const cleanUser = normalizeUsername(username);
+      if (!isValidUsername(cleanUser)) {
+        throw new Error('Username must be 3–24 characters using letters, numbers, dots, hyphens, or underscores.');
+      }
+      if (password.length < 6) {
+        throw new Error('Password must be at least 6 characters.');
+      }
+      const internalEmail = usernameToInternalEmail(cleanUser);
+      const cleanedName = (displayName ?? cleanUser).trim().slice(0, 40) || cleanUser;
+      const chosenAvatar: AvatarId = avatarId ?? 'indigo-owl';
+      const cred = await createUserWithEmailAndPassword(auth, internalEmail, password);
+      const newUid = cred.user.uid;
+      try {
+        window.localStorage.setItem(`madss_needs_setup_${newUid}`, '1');
+      } catch {
+        // ignore storage errors
+      }
+      const batch = writeBatch(db);
+      const now = serverTimestamp();
+
+      batch.set(doc(db, 'classes', DEFAULT_SCHOOL_ID, 'members', newUid), {
+        uid: newUid,
+        displayName: cleanedName,
+        avatarId: chosenAvatar,
+        role: 'student',
+        joinCode: DEFAULT_SCHOOL_JOIN_CODE,
+        joinedAt: now,
+      });
+
+      batch.set(doc(db, 'users', newUid), {
+        uid: newUid,
+        displayName: cleanedName,
+        avatarId: chosenAvatar,
+        role: 'student',
+        classId: DEFAULT_SCHOOL_ID,
+        grade: 'School',
+        section: 'All',
+        xp: 0,
+        level: 1,
+        coins: 0,
+        streak: 0,
+        lastStreakDate: '',
+        theme: 'system',
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      batch.set(doc(db, 'userPrivate', newUid), {
+        uid: newUid,
+        email: internalEmail.slice(0, 160),
+        blockedUserIds: [],
+        completedHomeworkIds: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${newUid}`, true);
+      }
+    },
+    []
+  );
+
+  const signInWithGoogle = useCallback(async () => {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    const cred = await signInWithPopup(auth, provider);
+    const gUser = cred.user;
+    const isBannedEmail = await checkIfEmailBanned(gUser.email);
+    if (isBannedEmail) {
+      await signOut(auth);
+      throw new Error('This Gmail account has been permanently blocked from MADSSAPP.');
+    }
+    const gUid = gUser.uid;
+    const userRef = doc(db, 'users', gUid);
+    const privRef = doc(db, 'userPrivate', gUid);
+
+    let hasUser = false;
+    let hasPriv = false;
+    try {
+      const [userSnap, privSnap] = await Promise.all([getDoc(userRef), getDoc(privRef)]);
+      hasUser = userSnap.exists();
+      hasPriv = privSnap.exists();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `users/${gUid}`);
+    }
+
+    const rawName = (gUser.displayName || gUser.email?.split('@')[0] || 'MADSS Member').trim();
+    const safeName = rawName.slice(0, 40) || 'MADSS Member';
+
+    if (!hasUser || !hasPriv) {
+      const batch = writeBatch(db);
+      const now = serverTimestamp();
+
+      if (!hasUser) {
+        batch.set(doc(db, 'classes', DEFAULT_SCHOOL_ID, 'members', gUid), {
+          uid: gUid,
+          displayName: safeName,
+          avatarId: 'indigo-owl' as AvatarId,
+          role: 'student',
+          joinCode: DEFAULT_SCHOOL_JOIN_CODE,
+          joinedAt: now,
+        });
+
+        batch.set(userRef, {
+          uid: gUid,
+          displayName: safeName,
+          avatarId: 'indigo-owl' as AvatarId,
+          role: 'student',
+          classId: DEFAULT_SCHOOL_ID,
+          grade: 'School',
+          section: 'All',
+          xp: 0,
+          level: 1,
+          coins: 0,
+          streak: 0,
+          lastStreakDate: '',
+          theme: 'system',
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      if (!hasPriv) {
+        batch.set(privRef, {
+          uid: gUid,
+          email: (gUser.email ?? '').trim().slice(0, 160),
+          blockedUserIds: [],
+          completedHomeworkIds: [],
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      try {
+        await batch.commit();
+        if (!hasUser) {
+          try {
+            window.localStorage.setItem(`madss_needs_setup_${gUid}`, '1');
+          } catch {
+            // ignore
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${gUid}`, true);
+      }
+    }
+  }, [checkIfEmailBanned]);
+
+  const sendResetEmail = useCallback(async (email: string) => {
+    await sendPasswordResetEmail(auth, email.trim());
+  }, []);
+
+  const logout = useCallback(async () => {
+    if (auth.currentUser && profile?.classId) {
+      try {
+        await updateDoc(doc(db, 'classes', profile.classId, 'members', auth.currentUser.uid), {
+          isOnline: false,
+          lastSeenMs: Date.now(),
+        });
+      } catch {
+        // Continue signing out even if presence write fails
+      }
+    }
+    await signOut(auth);
+  }, [profile?.classId]);
+
+  const refreshProfile = useCallback(async () => {
+    if (!auth.currentUser) return;
+    const currentUid = auth.currentUser.uid;
+    try {
+      const snap = await getDoc(doc(db, 'users', currentUid));
+      if (snap.exists()) {
+        setProfile(snap.data() as UserProfile);
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `users/${currentUid}`, true);
+    }
+  }, []);
+
+  const joinClassWithCode = useCallback(
+    async (rawCode: string) => {
+      if (!auth.currentUser || !profile) {
+        throw new Error('Please sign in first.');
+      }
+      const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (code.length < 4 || code.length > 12) {
+        throw new Error('Class code must be 4 to 12 letters/numbers.');
+      }
+
+      const codeRef = doc(db, 'classCodes', code);
+      let codeData: ClassCodeDoc | null = null;
+      try {
+        const snap = await getDoc(codeRef);
+        if (snap.exists()) {
+          codeData = snap.data() as ClassCodeDoc;
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, `classCodes/${code}`, true);
+      }
+
+      if (!codeData || !codeData.active) {
+        throw new Error('That class code was not found or is inactive. Ask your teacher for the active code.');
+      }
+
+      const currentUid = auth.currentUser.uid;
+      const batch = writeBatch(db);
+      const now = serverTimestamp();
+
+      batch.set(doc(db, 'classes', codeData.classId, 'members', currentUid), {
+        uid: currentUid,
+        displayName: profile.displayName,
+        avatarId: profile.avatarId,
+        role: profile.role === 'teacher' ? 'teacher' : 'student',
+        joinCode: codeData.code,
+        joinedAt: now,
+      });
+
+      batch.update(doc(db, 'users', currentUid), {
+        classId: codeData.classId,
+        grade: codeData.grade,
+        section: codeData.section,
+        updatedAt: now,
+      });
+
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `classes/${codeData.classId}/members/${currentUid}`, true);
+      }
+    },
+    [profile]
+  );
+
+  const createClassAsTeacher = useCallback(
+    async ({
+      name,
+      grade,
+      section,
+      customCode,
+    }: {
+      name: string;
+      grade: string;
+      section: string;
+      customCode?: string;
+    }): Promise<Classroom> => {
+      if (!auth.currentUser || !profile) throw new Error('Please sign in first.');
+      if (profile.role !== 'teacher') {
+        throw new Error('Only accounts promoted to teacher in the MADSSLAB admin panel can create classes.');
+      }
+      const cleanedName = name.trim().slice(0, 60);
+      const cleanedGrade = grade.trim().slice(0, 20);
+      const cleanedSection = section.trim().toUpperCase().slice(0, 10);
+      if (!cleanedName || !cleanedGrade || !cleanedSection) {
+        throw new Error('Please enter class name, grade, and section.');
+      }
+
+      const joinCode = (customCode?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || generateClassCode()).slice(0, 12);
+      if (joinCode.length < 4) {
+        throw new Error('Join code must be at least 4 alphanumeric characters.');
+      }
+
+      const newClassId = generateId('cls');
+      const teacherUid = auth.currentUser.uid;
+      const now = serverTimestamp();
+
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'classes', newClassId), {
+        classId: newClassId,
+        name: cleanedName,
+        grade: cleanedGrade,
+        section: cleanedSection,
+        joinCode,
+        teacherId: teacherUid,
+        createdAt: now,
+      });
+
+      batch.set(doc(db, 'classCodes', joinCode), {
+        code: joinCode,
+        classId: newClassId,
+        className: cleanedName,
+        grade: cleanedGrade,
+        section: cleanedSection,
+        createdBy: teacherUid,
+        active: true,
+        createdAt: now,
+      });
+
+      batch.set(doc(db, 'classes', newClassId, 'members', teacherUid), {
+        uid: teacherUid,
+        displayName: profile.displayName,
+        avatarId: profile.avatarId,
+        role: 'teacher',
+        joinCode,
+        joinedAt: now,
+      });
+
+      batch.update(doc(db, 'users', teacherUid), {
+        classId: newClassId,
+        grade: cleanedGrade,
+        section: cleanedSection,
+        updatedAt: now,
+      });
+
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `classes/${newClassId}`, true);
+      }
+
+      // Create the default teacher-only announcement channel after membership is committed
+      const channelId = 'class-announcements';
+      try {
+        await setDoc(doc(db, 'classes', newClassId, 'chats', channelId), {
+          id: channelId,
+          classId: newClassId,
+          type: 'announcement',
+          title: `${cleanedName} Noticeboard`,
+          description: 'Official teacher updates and class announcements. Only teachers can post here.',
+          createdBy: teacherUid,
+          participantIds: [teacherUid],
+          dmKey: '',
+          lastMessageText: 'Channel created. Teachers can post announcements here.',
+          lastMessageSenderId: teacherUid,
+          lastMessageAt: serverTimestamp(),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `classes/${newClassId}/chats/${channelId}`);
+      }
+
+      return {
+        classId: newClassId,
+        name: cleanedName,
+        grade: cleanedGrade,
+        section: cleanedSection,
+        joinCode,
+        teacherId: teacherUid,
+      };
+    },
+    [profile]
+  );
+
+  const updateProfileAppearance = useCallback(
+    async ({
+      displayName,
+      avatarId,
+      photoUrl,
+      bannerId,
+      bio,
+      statusText,
+      statusEmoji,
+      accentColor,
+      pronouns,
+      favoriteSubject,
+      isPrivate,
+      theme,
+      petSpeciesId,
+      petNickname,
+      petStage,
+      petAccessory,
+    }: {
+      displayName?: string;
+      avatarId?: AvatarId;
+      photoUrl?: string;
+      bannerId?: BannerId;
+      bio?: string;
+      statusText?: string;
+      statusEmoji?: string;
+      accentColor?: AccentColorId;
+      pronouns?: string;
+      favoriteSubject?: string;
+      isPrivate?: boolean;
+      theme?: ThemePreference;
+      petSpeciesId?: string;
+      petNickname?: string;
+      petStage?: number;
+      petAccessory?: string;
+    }) => {
+      if (!auth.currentUser || !profile) return;
+      const currentUid = auth.currentUser.uid;
+      const nextName = (displayName ?? profile.displayName).trim().slice(0, 40) || profile.displayName;
+      const nextAvatar = avatarId ?? profile.avatarId;
+      const nextTheme = theme ?? profile.theme;
+
+      const userUpdates: Record<string, unknown> = {
+        displayName: nextName,
+        avatarId: nextAvatar,
+        theme: nextTheme,
+        updatedAt: serverTimestamp(),
+      };
+      const memberUpdates: Record<string, unknown> = {
+        displayName: nextName,
+        avatarId: nextAvatar,
+      };
+
+      if (photoUrl !== undefined) {
+        const clean = photoUrl.trim().slice(0, 180000);
+        userUpdates.photoUrl = clean;
+        memberUpdates.photoUrl = clean;
+      }
+      if (bannerId !== undefined && bannerId.trim()) {
+        userUpdates.bannerId = bannerId.trim().slice(0, 40);
+        memberUpdates.bannerId = bannerId.trim().slice(0, 40);
+      }
+      if (bio !== undefined) {
+        const clean = bio.trim().slice(0, 160);
+        userUpdates.bio = clean;
+        memberUpdates.bio = clean;
+      }
+      if (statusText !== undefined) {
+        const clean = statusText.trim().slice(0, 60);
+        userUpdates.statusText = clean;
+        memberUpdates.statusText = clean;
+      }
+      if (statusEmoji !== undefined) {
+        const clean = Array.from(statusEmoji.trim()).slice(0, 8).join('');
+        userUpdates.statusEmoji = clean;
+        memberUpdates.statusEmoji = clean;
+      }
+      if (accentColor !== undefined && accentColor.trim()) {
+        userUpdates.accentColor = accentColor.trim();
+        memberUpdates.accentColor = accentColor.trim();
+      }
+      if (pronouns !== undefined) {
+        const clean = pronouns.trim().slice(0, 20);
+        userUpdates.pronouns = clean;
+        memberUpdates.pronouns = clean;
+      }
+      if (favoriteSubject !== undefined) {
+        const clean = favoriteSubject.trim().slice(0, 30);
+        userUpdates.favoriteSubject = clean;
+        memberUpdates.favoriteSubject = clean;
+      }
+      if (isPrivate !== undefined) {
+        userUpdates.isPrivate = Boolean(isPrivate);
+        memberUpdates.isPrivate = Boolean(isPrivate);
+      }
+      if (petSpeciesId !== undefined) {
+        const clean = petSpeciesId.trim().slice(0, 24);
+        userUpdates.petSpeciesId = clean;
+        memberUpdates.petSpeciesId = clean;
+      }
+      if (petNickname !== undefined) {
+        const clean = petNickname.trim().slice(0, 24);
+        userUpdates.petNickname = clean;
+        memberUpdates.petNickname = clean;
+      }
+      if (petStage !== undefined) {
+        const cleanStage = Math.max(1, Math.min(4, Math.round(petStage)));
+        userUpdates.petStage = cleanStage;
+        memberUpdates.petStage = cleanStage;
+      }
+      if (petAccessory !== undefined) {
+        const clean = petAccessory.trim().slice(0, 24);
+        userUpdates.petAccessory = clean;
+        memberUpdates.petAccessory = clean;
+      }
+
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', currentUid), userUpdates);
+
+      if (profile.classId) {
+        batch.update(doc(db, 'classes', profile.classId, 'members', currentUid), memberUpdates);
+      }
+
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${currentUid}`, true);
+      }
+    },
+    [profile]
+  );
+
+  const banMember = useCallback(
+    async (targetUid: string, reason: string) => {
+      if (!auth.currentUser || !profile || !canModerate(profile)) {
+        throw new Error('Only verified teachers can moderate class members.');
+      }
+      if (!targetUid || targetUid === auth.currentUser.uid) {
+        throw new Error('You cannot ban your own account.');
+      }
+      const cleanReason = (reason.trim() || 'Inappropriate behavior in MADSSAPP.').slice(0, 200);
+      const bannedAtMs = Date.now();
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', targetUid), {
+        banned: true,
+        banReason: cleanReason,
+        bannedBy: profile.displayName.slice(0, 40),
+        bannedAtMs,
+        updatedAt: serverTimestamp(),
+      });
+      if (profile.classId) {
+        batch.update(doc(db, 'classes', profile.classId, 'members', targetUid), {
+          banned: true,
+          banReason: cleanReason,
+          bannedBy: profile.displayName.slice(0, 40),
+          bannedAtMs,
+        });
+      }
+      await batch.commit();
+    },
+    [profile]
+  );
+
+  const unbanMember = useCallback(
+    async (targetUid: string) => {
+      if (!auth.currentUser || !profile || !canModerate(profile)) {
+        throw new Error('Only verified teachers can unban class members.');
+      }
+      if (!targetUid) return;
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', targetUid), {
+        banned: false,
+        banReason: '',
+        bannedBy: '',
+        bannedAtMs: 0,
+        updatedAt: serverTimestamp(),
+      });
+      if (profile.classId) {
+        batch.update(doc(db, 'classes', profile.classId, 'members', targetUid), {
+          banned: false,
+          banReason: '',
+          bannedBy: '',
+          bannedAtMs: 0,
+        });
+      }
+      await batch.commit();
+    },
+    [profile]
+  );
+
+  const toggleBlockUser = useCallback(
+    async (targetUid: string): Promise<boolean> => {
+      if (!auth.currentUser || !privateData) return false;
+      const currentUid = auth.currentUser.uid;
+      const exists = privateData.blockedUserIds.includes(targetUid);
+      const next = exists
+        ? privateData.blockedUserIds.filter((id) => id !== targetUid)
+        : [...privateData.blockedUserIds, targetUid].slice(0, 100);
+      try {
+        await updateDoc(doc(db, 'userPrivate', currentUid), {
+          blockedUserIds: next,
+          updatedAt: serverTimestamp(),
+        });
+        return !exists;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `userPrivate/${currentUid}`, true);
+        return exists;
+      }
+    },
+    [privateData]
+  );
+
+  const toggleHomeworkComplete = useCallback(
+    async (homeworkId: string): Promise<boolean> => {
+      if (!auth.currentUser || !privateData) return false;
+      const currentUid = auth.currentUser.uid;
+      const exists = privateData.completedHomeworkIds.includes(homeworkId);
+      const next = exists
+        ? privateData.completedHomeworkIds.filter((id) => id !== homeworkId)
+        : [...privateData.completedHomeworkIds, homeworkId].slice(0, 200);
+      try {
+        await updateDoc(doc(db, 'userPrivate', currentUid), {
+          completedHomeworkIds: next,
+          updatedAt: serverTimestamp(),
+        });
+        return !exists;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `userPrivate/${currentUid}`, true);
+        return exists;
+      }
+    },
+    [privateData]
+  );
+
+  const toggleSavedPost = useCallback(
+    async (postId: string): Promise<boolean> => {
+      if (!auth.currentUser || !privateData) return false;
+      const currentUid = auth.currentUser.uid;
+      const currentList = privateData.savedPostIds ?? [];
+      const exists = currentList.includes(postId);
+      const next = exists
+        ? currentList.filter((id) => id !== postId)
+        : [postId, ...currentList].slice(0, 200);
+      try {
+        await updateDoc(doc(db, 'userPrivate', currentUid), {
+          savedPostIds: next,
+          updatedAt: serverTimestamp(),
+        });
+        return !exists;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `userPrivate/${currentUid}`, true);
+        return exists;
+      }
+    },
+    [privateData]
+  );
+
+  const togglePinnedChat = useCallback(
+    async (chatId: string): Promise<boolean> => {
+      if (!auth.currentUser || !privateData) return false;
+      const currentUid = auth.currentUser.uid;
+      const currentList = privateData.pinnedChatIds ?? [];
+      const exists = currentList.includes(chatId);
+      const next = exists
+        ? currentList.filter((id) => id !== chatId)
+        : [chatId, ...currentList].slice(0, 20);
+      try {
+        await updateDoc(doc(db, 'userPrivate', currentUid), {
+          pinnedChatIds: next,
+          updatedAt: serverTimestamp(),
+        });
+        return !exists;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `userPrivate/${currentUid}`, true);
+        return exists;
+      }
+    },
+    [privateData]
+  );
+
+  const toggleStarredMessage = useCallback(
+    async (messageId: string): Promise<boolean> => {
+      if (!auth.currentUser || !privateData) return false;
+      const currentUid = auth.currentUser.uid;
+      const currentList = privateData.starredMessageIds ?? [];
+      const exists = currentList.includes(messageId);
+      const next = exists
+        ? currentList.filter((id) => id !== messageId)
+        : [messageId, ...currentList].slice(0, 200);
+      try {
+        await updateDoc(doc(db, 'userPrivate', currentUid), {
+          starredMessageIds: next,
+          updatedAt: serverTimestamp(),
+        });
+        return !exists;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `userPrivate/${currentUid}`, true);
+        return exists;
+      }
+    },
+    [privateData]
+  );
+
+  const setChatWallpaper = useCallback(
+    async (wallpaper: ChatWallpaperId) => {
+      if (!auth.currentUser || !privateData) return;
+      const currentUid = auth.currentUser.uid;
+      try {
+        await updateDoc(doc(db, 'userPrivate', currentUid), {
+          chatWallpaper: wallpaper,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `userPrivate/${currentUid}`, true);
+      }
+    },
+    [privateData]
+  );
+
+  const updatePrivacySettings = useCallback(
+    async (patch: {
+      hideOnlineStatus?: boolean;
+      hideReadReceipts?: boolean;
+      hideTypingIndicator?: boolean;
+      allowCalls?: 'mutual' | 'nobody';
+      allowStoryReplies?: 'everyone' | 'mutual' | 'nobody';
+      blurPreviews?: boolean;
+      blurOnInactiveTab?: boolean;
+      autoDeleteChats?: 'off' | '24h' | '7d';
+      hideLevelCoins?: boolean;
+      allowVideoComments?: 'everyone' | 'mutual' | 'nobody';
+      defaultPostAudience?: 'everyone' | 'mutual' | 'private';
+      defaultStoryAudience?: 'everyone' | 'mutual' | 'private';
+      defaultTapeAudience?: 'everyone' | 'mutual' | 'private';
+      defaultVideoAudience?: 'everyone' | 'mutual' | 'private';
+    }) => {
+      if (!auth.currentUser || !profile) return;
+      const currentUid = auth.currentUser.uid;
+      const batch = writeBatch(db);
+      let touchedUser = false;
+      let touchedMember = false;
+      let touchedPriv = false;
+      const userUpdates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      const memberUpdates: Record<string, unknown> = {};
+      const privUpdates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+
+      if (patch.hideOnlineStatus !== undefined) {
+        userUpdates.hideOnlineStatus = Boolean(patch.hideOnlineStatus);
+        memberUpdates.hideOnlineStatus = Boolean(patch.hideOnlineStatus);
+        if (patch.hideOnlineStatus) memberUpdates.isOnline = false;
+        touchedUser = true;
+        touchedMember = true;
+      }
+      if (patch.hideReadReceipts !== undefined) {
+        userUpdates.hideReadReceipts = Boolean(patch.hideReadReceipts);
+        touchedUser = true;
+      }
+      if (patch.hideTypingIndicator !== undefined) {
+        userUpdates.hideTypingIndicator = Boolean(patch.hideTypingIndicator);
+        touchedUser = true;
+      }
+      if (patch.allowCalls !== undefined) {
+        userUpdates.allowCalls = patch.allowCalls;
+        memberUpdates.allowCalls = patch.allowCalls;
+        touchedUser = true;
+        touchedMember = true;
+      }
+      if (patch.allowStoryReplies !== undefined) {
+        userUpdates.allowStoryReplies = patch.allowStoryReplies;
+        touchedUser = true;
+      }
+      if (patch.blurPreviews !== undefined) {
+        privUpdates.blurPreviews = Boolean(patch.blurPreviews);
+        touchedPriv = true;
+      }
+      if (patch.blurOnInactiveTab !== undefined) {
+        privUpdates.blurOnInactiveTab = Boolean(patch.blurOnInactiveTab);
+        touchedPriv = true;
+      }
+      if (patch.autoDeleteChats !== undefined) {
+        privUpdates.autoDeleteChats = patch.autoDeleteChats;
+        touchedPriv = true;
+      }
+      if (patch.hideLevelCoins !== undefined) {
+        userUpdates.hideLevelCoins = Boolean(patch.hideLevelCoins);
+        memberUpdates.hideLevelCoins = Boolean(patch.hideLevelCoins);
+        touchedUser = true;
+        touchedMember = true;
+      }
+      if (patch.allowVideoComments !== undefined) {
+        userUpdates.allowVideoComments = patch.allowVideoComments;
+        touchedUser = true;
+      }
+      if (patch.defaultPostAudience !== undefined) {
+        userUpdates.defaultPostAudience = patch.defaultPostAudience;
+        touchedUser = true;
+      }
+      if (patch.defaultStoryAudience !== undefined) {
+        userUpdates.defaultStoryAudience = patch.defaultStoryAudience;
+        touchedUser = true;
+      }
+      if (patch.defaultTapeAudience !== undefined) {
+        userUpdates.defaultTapeAudience = patch.defaultTapeAudience;
+        touchedUser = true;
+      }
+      if (patch.defaultVideoAudience !== undefined) {
+        userUpdates.defaultVideoAudience = patch.defaultVideoAudience;
+        touchedUser = true;
+      }
+
+      if (touchedUser) {
+        batch.update(doc(db, 'users', currentUid), userUpdates);
+      }
+      if (touchedMember && profile.classId) {
+        batch.update(doc(db, 'classes', profile.classId, 'members', currentUid), memberUpdates);
+      }
+      if (touchedPriv) {
+        batch.update(doc(db, 'userPrivate', currentUid), privUpdates);
+      }
+      if (touchedUser || touchedMember || touchedPriv) {
+        try {
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `users/${currentUid}`, true);
+        }
+      }
+    },
+    [profile]
+  );
+
+  const awardXpAndCoins = useCallback(
+    async (xpDelta: number, coinsDelta: number) => {
+      if (!auth.currentUser || !profile) return;
+      const boostActive = Boolean(privateData?.xpBoostUntilMs && privateData.xpBoostUntilMs > Date.now());
+      const multiplier = boostActive ? 2 : 1;
+      const d = new Date();
+      const m = d.getMonth() + 1;
+      const day = d.getDate();
+      const dow = d.getDay();
+      const isMajorFest =
+        (m === 12 && day >= 20) ||
+        (m === 1 && day <= 5) ||
+        (m === 3 && day >= 10 && day <= 26) ||
+        (m === 8 && day >= 12 && day <= 17) ||
+        (m === 10 && day >= 18) ||
+        (m === 11 && day <= 16);
+      const festMult = isMajorFest ? 2 : dow === 0 || dow === 6 ? 1.5 : 1;
+      const ceiling = 1000000;
+      const baseXp = Math.max(0, Math.min(ceiling, Math.round(Number(profile.xp) || 0)));
+      const baseCoins = Math.max(0, Math.min(ceiling, Math.round(Number(profile.coins) || 0)));
+      const baseLevel = Math.max(1, Math.min(500, Math.round(Number(profile.level) || 1)));
+      const baseStreak = Math.max(0, Math.min(3650, Math.round(Number(profile.streak) || 0)));
+
+      const safeXp = xpDelta > 0 ? Math.max(1, Math.min(180, Math.round(xpDelta * 0.65 * multiplier * festMult))) : 0;
+      const safeCoins = coinsDelta > 0 ? Math.max(1, Math.min(80, Math.round(coinsDelta * 0.55 * festMult))) : 0;
+      const nextXp = Math.min(ceiling, baseXp + safeXp);
+      const nextCoins = Math.min(ceiling, baseCoins + safeCoins);
+      const nextLevel = Math.min(500, Math.min(baseLevel + 1, computeLevelFromXp(nextXp)));
+      const today = getTodayDateKey();
+      const yesterday = getYesterdayDateKey();
+
+      let nextStreak = baseStreak;
+      let nextStreakDate = (profile.lastStreakDate ?? '').slice(0, 10);
+      if (nextStreakDate !== today) {
+        nextStreak = nextStreakDate === yesterday ? baseStreak + 1 : Math.max(1, baseStreak === 0 ? 1 : baseStreak);
+        nextStreakDate = today;
+      }
+
+      try {
+        await updateDoc(doc(db, 'users', auth.currentUser.uid), {
+          xp: nextXp,
+          level: Math.min(500, Math.max(baseLevel, nextLevel)),
+          coins: nextCoins,
+          streak: Math.min(3650, Math.min(baseStreak + 1, nextStreak)),
+          lastStreakDate: nextStreakDate,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${auth.currentUser.uid}`, true);
+      }
+    },
+    [profile, privateData?.xpBoostUntilMs]
+  );
+
+  const equipCosmetic = useCallback(
+    async (slot: 'frame' | 'badge' | 'entry', itemId: string): Promise<boolean> => {
+      if (!auth.currentUser || !profile) return false;
+      const currentUid = auth.currentUser.uid;
+      if (slot === 'frame' && !VALID_FRAME_IDS.has(itemId)) return false;
+      if (slot === 'badge' && !VALID_BADGE_IDS.has(itemId)) return false;
+      if (slot === 'entry' && !VALID_ENTRY_IDS.has(itemId)) return false;
+      if (itemId === 'developer') {
+        return false;
+      } else if (itemId !== 'none') {
+        const owned = privateData?.unlockedItems ?? [];
+        const currentEquipped =
+          slot === 'frame'
+            ? profile.equippedFrame
+            : slot === 'badge'
+              ? profile.equippedBadge
+              : profile.equippedEntry;
+        if (!owned.includes(itemId) && currentEquipped !== itemId) return false;
+      }
+      const field =
+        slot === 'frame'
+          ? 'equippedFrame'
+          : slot === 'badge'
+            ? 'equippedBadge'
+            : 'equippedEntry';
+      try {
+        await updateDoc(doc(db, 'users', currentUid), {
+          [field]: itemId,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${currentUid}`, true);
+        return false;
+      }
+      if (profile.classId) {
+        updateDoc(doc(db, 'classes', profile.classId, 'members', currentUid), {
+          [field]: itemId,
+        }).catch((err) => {
+          handleFirestoreError(err, OperationType.UPDATE, `classes/${profile.classId}/members/${currentUid}`, true);
+        });
+      }
+      return true;
+    },
+    [profile, privateData?.unlockedItems]
+  );
+
+  const purchaseShopItem = useCallback(
+    async (itemId: string): Promise<{ ok: boolean; message: string }> => {
+      if (!auth.currentUser || !profile || !privateData) {
+        return { ok: false, message: 'Please sign in first.' };
+      }
+      const item = SHOP_ITEMS.find((i) => i.id === itemId);
+      if (!item) return { ok: false, message: 'Item not found.' };
+      const ceiling = 1000000;
+      const baseCoins = Math.max(0, Math.min(ceiling, Math.round(Number(profile.coins) || 0)));
+      const baseXp = Math.max(0, Math.min(ceiling, Math.round(Number(profile.xp) || 0)));
+      const baseLevel = Math.max(1, Math.min(500, Math.round(Number(profile.level) || 1)));
+      if (baseCoins < item.price) {
+        return { ok: false, message: `Need ${item.price - baseCoins} more coins.` };
+      }
+      const currentUid = auth.currentUser.uid;
+      const owned = privateData.unlockedItems ?? [];
+      if (!item.consumable && owned.includes(item.id)) {
+        return { ok: false, message: 'Already unlocked!' };
+      }
+
+      const nextCoins = Math.max(0, baseCoins - item.price);
+      const batch = writeBatch(db);
+      const userUpdates: Record<string, unknown> = {
+        coins: nextCoins,
+        updatedAt: serverTimestamp(),
+      };
+      const privUpdates: Record<string, unknown> = {
+        updatedAt: serverTimestamp(),
+      };
+      let successMessage = `${item.name} unlocked & equipped!`;
+
+      const memberSync: Record<string, unknown> = {};
+
+      if (item.category === 'frame') {
+        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-200);
+        userUpdates.equippedFrame = item.id;
+        memberSync.equippedFrame = item.id;
+      } else if (item.category === 'badge') {
+        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-200);
+        userUpdates.equippedBadge = item.id;
+        memberSync.equippedBadge = item.id;
+      } else if (item.category === 'entry') {
+        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-200);
+        userUpdates.equippedEntry = item.id;
+        memberSync.equippedEntry = item.id;
+        successMessage = `${item.name} entry animation unlocked & equipped!`;
+      } else if (item.category === 'banner') {
+        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-200);
+        userUpdates.bannerId = item.id;
+        memberSync.bannerId = item.id;
+        successMessage = `${item.name} banner unlocked & applied!`;
+      } else if (item.category === 'soundpack') {
+        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-200);
+        successMessage = `${item.name} unlocked & activated!`;
+      } else if (item.category === 'powerup' && item.effect) {
+        const curHints = Math.max(0, privateData.quizHints ?? 0);
+        const curFreezes = Math.max(0, privateData.streakFreezes ?? 0);
+        const baseMs = Math.max(Date.now(), privateData.xpBoostUntilMs ?? 0);
+        if (item.effect.kind === 'hints') {
+          privUpdates.quizHints = Math.min(200, curHints + item.effect.amount);
+          successMessage = `+${item.effect.amount} Quiz Hints added to your stash!`;
+        } else if (item.effect.kind === 'xp-boost') {
+          privUpdates.xpBoostUntilMs = baseMs + item.effect.amount * 60 * 1000;
+          successMessage = `2× XP Boost activated for ${item.effect.label}!`;
+        } else if (item.effect.kind === 'streak-freeze') {
+          privUpdates.streakFreezes = Math.min(30, curFreezes + item.effect.amount);
+          successMessage = `+${item.effect.amount} Streak Freeze${item.effect.amount > 1 ? 's' : ''} added!`;
+        } else if (item.effect.kind === 'xp-elixir') {
+          const nextXp = Math.min(1000000, baseXp + item.effect.amount);
+          userUpdates.xp = nextXp;
+          userUpdates.level = Math.min(500, Math.max(baseLevel, computeLevelFromXp(nextXp)));
+          successMessage = `Instant +${item.effect.amount} XP granted!`;
+        } else if (item.effect.kind === 'bundle') {
+          if (item.effect.amount === 1) {
+            privUpdates.quizHints = Math.min(200, curHints + 5);
+            privUpdates.xpBoostUntilMs = baseMs + 60 * 60 * 1000;
+            privUpdates.streakFreezes = Math.min(30, curFreezes + 1);
+            successMessage = 'Starter Bundle activated: +5 Hints, 1h 2× XP & 1 Freeze!';
+          } else {
+            privUpdates.quizHints = Math.min(200, curHints + 15);
+            privUpdates.xpBoostUntilMs = baseMs + 180 * 60 * 1000;
+            privUpdates.streakFreezes = Math.min(30, curFreezes + 2);
+            const nextXp = Math.min(1000000, baseXp + 150);
+            userUpdates.xp = nextXp;
+            userUpdates.level = Math.min(500, Math.max(baseLevel, computeLevelFromXp(nextXp)));
+            successMessage = 'Exam Master Bundle activated: +15 Hints, 3h 2× XP, 2 Freezes & +150 XP!';
+          }
+        }
+      }
+
+      batch.update(doc(db, 'users', currentUid), userUpdates);
+      batch.update(doc(db, 'userPrivate', currentUid), privUpdates);
+
+      try {
+        await batch.commit();
+        if (profile.classId && Object.keys(memberSync).length > 0) {
+          updateDoc(doc(db, 'classes', profile.classId, 'members', currentUid), memberSync).catch((err) => {
+            handleFirestoreError(err, OperationType.UPDATE, `classes/${profile.classId}/members/${currentUid}`, true);
+          });
+        }
+        logHistoryEvent({
+          category: 'shop',
+          title: `Bought ${item.name}`,
+          subtitle: `Spent ${item.price} coins`,
+          meta: item.category,
+        });
+        return { ok: true, message: successMessage };
+      } catch (err) {
+        const info = handleFirestoreError(err, OperationType.UPDATE, `users/${currentUid}`);
+        return { ok: false, message: info.error || 'Purchase failed.' };
+      }
+    },
+    [profile, privateData]
+  );
+
+  const consumeQuizHint = useCallback(async (): Promise<boolean> => {
+    if (!auth.currentUser || !privateData) return false;
+    const cur = privateData.quizHints ?? 0;
+    if (cur <= 0) return false;
+    try {
+      await updateDoc(doc(db, 'userPrivate', auth.currentUser.uid), {
+        quizHints: cur - 1,
+        updatedAt: serverTimestamp(),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, [privateData]);
+
+  const spendCoins = useCallback(
+    async (amount: number): Promise<boolean> => {
+      if (!auth.currentUser || !profile) return false;
+      const safeAmt = Math.round(amount);
+      const baseCoins = Math.max(0, Math.min(1000000, Math.round(Number(profile.coins) || 0)));
+      if (safeAmt <= 0 || baseCoins < safeAmt) return false;
+      try {
+        await updateDoc(doc(db, 'users', auth.currentUser.uid), {
+          coins: Math.max(0, baseCoins - safeAmt),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${auth.currentUser.uid}`, true);
+        return false;
+      }
+    },
+    [profile]
+  );
+
+  return (
+    <AuthContext.Provider
+      value={{
+        authReady,
+        firebaseUser,
+        profile,
+        privateData,
+        classroom,
+        profileLoading,
+        authError,
+        signIn,
+        signUp,
+        signInWithGoogle,
+        sendResetEmail,
+        logout,
+        refreshProfile,
+        joinClassWithCode,
+        createClassAsTeacher,
+        updateProfileAppearance,
+        banMember,
+        unbanMember,
+        toggleBlockUser,
+        toggleHomeworkComplete,
+        toggleSavedPost,
+        togglePinnedChat,
+        toggleStarredMessage,
+        setChatWallpaper,
+        updatePrivacySettings,
+        awardXpAndCoins,
+        spendCoins,
+        purchaseShopItem,
+        equipCosmetic,
+        consumeQuizHint,
+        e2eeFingerprint,
+        publishE2eePublicKey,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

@@ -1,0 +1,265 @@
+import React, { useState } from 'react';
+import { motion } from 'framer-motion';
+import {
+  ArrowRight,
+  AtSign,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Moon,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
+import { friendlyAuthError, isValidUsername } from '../lib/firebase';
+import { playCorrect, playSwitch, playTap } from '../lib/sounds';
+import { SparkLabFooter } from '../components/SparkLabFooter';
+
+type Mode = 'signin' | 'signup';
+
+export function AuthScreen() {
+  const { signIn, signUp, signInWithGoogle } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
+  const [mode, setMode] = useState<Mode>('signin');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const switchMode = (next: Mode) => {
+    playSwitch();
+    setMode(next);
+    setError(null);
+  };
+
+  const handleGoogleSignIn = async () => {
+    playTap();
+    setError(null);
+    setGoogleBusy(true);
+    try {
+      await signInWithGoogle();
+      playCorrect();
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const cleaned = username.trim();
+    const isEmail = cleaned.includes('@');
+    if (isEmail) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+        setError('Enter a valid email or tap Continue with Google above.');
+        return;
+      }
+    } else if (!isValidUsername(cleaned)) {
+      setError('Use 3–24 letters, numbers, dots, dashes, or underscores.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password needs at least 6 characters.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      if (mode === 'signup') {
+        if (isEmail) {
+          setError('For Gmail accounts, tap "Continue with Google" above.');
+          setBusy(false);
+          return;
+        }
+        await signUp({
+          username: cleaned,
+          password,
+        });
+      } else {
+        await signIn(cleaned, password);
+      }
+      playCorrect();
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen relative overflow-hidden flex flex-col items-center justify-center px-4 py-8 bg-gradient-to-br from-sky-50 via-indigo-50 to-fuchsia-50 dark:from-[#040712] dark:via-[#081028] dark:to-[#110824] text-slate-900 dark:text-slate-100">
+      {/* GPU-smooth ambient aurora orbs */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-cyan-400/25 dark:bg-cyan-500/20 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/3 -right-28 h-96 w-96 rounded-full bg-fuchsia-400/20 dark:bg-indigo-600/25 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-24 left-1/3 h-80 w-80 rounded-full bg-emerald-400/20 dark:bg-purple-600/20 blur-3xl"
+      />
+
+      {/* Theme Toggle */}
+      <button
+        type="button"
+        onClick={() => {
+          playTap();
+          toggleTheme();
+        }}
+        aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+        className="fixed top-4 right-4 z-20 h-11 w-11 flex items-center justify-center rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-cyan-500/30 text-slate-700 dark:text-cyan-300 shadow-lg hover:scale-105 transition-transform"
+      >
+        {isDark ? <Sun className="h-4.5 w-4.5 text-amber-400" /> : <Moon className="h-4.5 w-4.5" />}
+      </button>
+
+      <motion.div
+        initial={{ opacity: 0, y: 18, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.35, ease: 'easeOut' }}
+        className="relative z-10 w-full max-w-[404px] space-y-3"
+      >
+        <div className="rounded-[2rem] p-[1.5px] bg-gradient-to-br from-cyan-400 via-indigo-500 to-fuchsia-500 shadow-[0_24px_70px_-16px_rgba(37,99,235,0.4)]">
+          <div className="rounded-[calc(2rem-1.5px)] bg-white/95 dark:bg-[#0b1224]/95 px-6 sm:px-7 pt-7 pb-6">
+            {/* Brand Header */}
+            <div className="flex flex-col items-center text-center mb-5">
+              <div className="relative h-16 w-16 rounded-[24%] overflow-hidden bg-blue-900 shadow-lg ring-2 ring-cyan-400/60">
+                <img
+                  src="/brand/madssapp-logo.png"
+                  alt="MADSSAPP logo"
+                  width={64}
+                  height={64}
+                  className="h-full w-full object-cover scale-[1.16]"
+                />
+              </div>
+              <h1 className="mt-3 font-display text-2xl font-black tracking-tight bg-gradient-to-r from-blue-700 via-indigo-600 to-cyan-500 dark:from-cyan-300 dark:via-sky-300 dark:to-fuchsia-300 bg-clip-text text-transparent">
+                MADSSAPP
+              </h1>
+              <p className="mt-1 text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                <Sparkles className="h-3.5 w-3.5 text-cyan-500" />
+                Fast, simple &amp; verified — jump right in
+              </p>
+            </div>
+
+            {/* Primary 1-Tap Google Button */}
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={googleBusy || busy}
+              className="w-full h-12 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:brightness-110 text-white font-extrabold text-sm flex items-center justify-center gap-2.5 shadow-[0_10px_25px_-6px_rgba(37,99,235,0.55)] transition-all active:scale-[0.98] disabled:opacity-60"
+            >
+              {googleBusy ? (
+                <span className="inline-block h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+              ) : (
+                <>
+                  <span className="grid h-6 w-6 place-items-center rounded-full bg-white text-xs font-black text-blue-700 shadow-sm">
+                    G
+                  </span>
+                  <span>Continue with Google / Gmail</span>
+                  <ArrowRight className="h-4 w-4 opacity-90" />
+                </>
+              )}
+            </button>
+            <p className="mt-2 flex items-center justify-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Instant 1-tap login · Unique verified ID
+            </p>
+
+            {/* Sign In / Create Account Switcher */}
+            <div className="my-4 flex items-center gap-3 text-[10.5px] font-bold tracking-wider text-slate-400 uppercase">
+              <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+              <span>OR USERNAME</span>
+              <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80 mb-3.5">
+              <button
+                type="button"
+                onClick={() => switchMode('signin')}
+                className={`h-9 rounded-xl text-xs font-extrabold transition-all ${
+                  mode === 'signin'
+                    ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-cyan-300 shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('signup')}
+                className={`h-9 rounded-xl text-xs font-extrabold transition-all ${
+                  mode === 'signup'
+                    ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-cyan-300 shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-2.5">
+              <div className="relative">
+                <AtSign className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={mode === 'signup' ? 'Pick a username (no spaces)' : 'Username or email'}
+                  className="w-full h-11 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 pl-10 pr-3.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 transition-colors"
+                />
+              </div>
+
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === 'signup' ? 'Create password (6+ chars)' : 'Password'}
+                  className="w-full h-11 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 pl-3.5 pr-11 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+
+              {error && (
+                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy || googleBusy}
+                className="w-full h-11 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-extrabold text-sm hover:opacity-95 active:scale-[0.98] transition-all disabled:opacity-50"
+              >
+                {busy
+                  ? 'Please wait...'
+                  : mode === 'signup'
+                    ? 'Create My Account'
+                    : 'Sign In'}
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <SparkLabFooter />
+      </motion.div>
+    </div>
+  );
+}
