@@ -1,6 +1,180 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Upload, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ExternalLink, Film, Link as LinkIcon, Search, Sparkles, Upload, X } from 'lucide-react';
 import { MAX_PHOTO_DATA_URL_LENGTH } from '../lib/types';
+
+export interface TenorGifDef {
+  id: string;
+  title: string;
+  category: 'trending' | 'reactions' | 'study' | 'gaming' | 'animals';
+  url: string;
+  previewUrl: string;
+  tag: string;
+}
+
+// Curated high-performance real Tenor GIFs hosted on official media.tenor.com CDN
+export const TENOR_GIFS: TenorGifDef[] = [
+  // Trending / Celebration
+  {
+    id: 'tenor-party-cat',
+    title: 'Party Cat Dancing',
+    category: 'trending',
+    url: 'https://media.tenor.com/2l9kR1l54tYAAAAC/cat-dance.gif',
+    previewUrl: 'https://media.tenor.com/2l9kR1l54tYAAAAC/cat-dance.gif',
+    tag: 'DANCE',
+  },
+  {
+    id: 'tenor-cheering',
+    title: 'Crowd Cheering',
+    category: 'trending',
+    url: 'https://media.tenor.com/x8v1oNUOmg4AAAAC/rick-and-morty-cheering.gif',
+    previewUrl: 'https://media.tenor.com/x8v1oNUOmg4AAAAC/rick-and-morty-cheering.gif',
+    tag: 'CHEER',
+  },
+  {
+    id: 'tenor-fire-elmo',
+    title: 'Elmo Rise in Fire',
+    category: 'trending',
+    url: 'https://media.tenor.com/bCqU1xL0dSAAAAAC/elmo-fire.gif',
+    previewUrl: 'https://media.tenor.com/bCqU1xL0dSAAAAAC/elmo-fire.gif',
+    tag: 'HYPE',
+  },
+  {
+    id: 'tenor-high-five',
+    title: 'Epic High Five',
+    category: 'trending',
+    url: 'https://media.tenor.com/83pZ_B7WwT4AAAAC/high-five-cat.gif',
+    previewUrl: 'https://media.tenor.com/83pZ_B7WwT4AAAAC/high-five-cat.gif',
+    tag: 'TEAMWORK',
+  },
+
+  // Reactions
+  {
+    id: 'tenor-mind-blown',
+    title: 'Mind Blown Galaxy',
+    category: 'reactions',
+    url: 'https://media.tenor.com/D4sV9Jj-mXUAAAAC/mind-blown-explosion.gif',
+    previewUrl: 'https://media.tenor.com/D4sV9Jj-mXUAAAAC/mind-blown-explosion.gif',
+    tag: 'SHOCK',
+  },
+  {
+    id: 'tenor-laughing-leonardo',
+    title: 'Leo Laughing Django',
+    category: 'reactions',
+    url: 'https://media.tenor.com/y8Uom6vQhfsAAAAC/leonardo-dicaprio-laughing.gif',
+    previewUrl: 'https://media.tenor.com/y8Uom6vQhfsAAAAC/leonardo-dicaprio-laughing.gif',
+    tag: 'LOL',
+  },
+  {
+    id: 'tenor-facepalm',
+    title: 'Picard Facepalm',
+    category: 'reactions',
+    url: 'https://media.tenor.com/0F95Q4bWlXIAAAAC/facepalm-star-trek.gif',
+    previewUrl: 'https://media.tenor.com/0F95Q4bWlXIAAAAC/facepalm-star-trek.gif',
+    tag: 'BRUH',
+  },
+  {
+    id: 'tenor-popcorn',
+    title: 'Eating Popcorn Drama',
+    category: 'reactions',
+    url: 'https://media.tenor.com/o1bZ98Vb-vIAAAAC/popcorn-eating.gif',
+    previewUrl: 'https://media.tenor.com/o1bZ98Vb-vIAAAAC/popcorn-eating.gif',
+    tag: 'DRAMA',
+  },
+  {
+    id: 'tenor-nod-yes',
+    title: 'Jeremiah Johnson Nod',
+    category: 'reactions',
+    url: 'https://media.tenor.com/bQ9U-b48BvwAAAAC/nod-yes.gif',
+    previewUrl: 'https://media.tenor.com/bQ9U-b48BvwAAAAC/nod-yes.gif',
+    tag: 'RESPECT',
+  },
+
+  // Study & Lab
+  {
+    id: 'tenor-typing-fast',
+    title: 'Hacker Typing Fast',
+    category: 'study',
+    url: 'https://media.tenor.com/0YQf270oBv0AAAAC/typing-fast.gif',
+    previewUrl: 'https://media.tenor.com/0YQf270oBv0AAAAC/typing-fast.gif',
+    tag: 'STUDY',
+  },
+  {
+    id: 'tenor-math-lady',
+    title: 'Math Lady Calculations',
+    category: 'study',
+    url: 'https://media.tenor.com/h5TqL05sQ1EAAAAC/math-calculating.gif',
+    previewUrl: 'https://media.tenor.com/h5TqL05sQ1EAAAAC/math-calculating.gif',
+    tag: 'GENIUS',
+  },
+  {
+    id: 'tenor-brain-expanding',
+    title: 'Galaxy Brain Expand',
+    category: 'study',
+    url: 'https://media.tenor.com/Qk9zR-1J8qMAAAAC/galaxy-brain.gif',
+    previewUrl: 'https://media.tenor.com/Qk9zR-1J8qMAAAAC/galaxy-brain.gif',
+    tag: '2000 IQ',
+  },
+  {
+    id: 'tenor-science-chem',
+    title: 'Lab Chemistry Reaction',
+    category: 'study',
+    url: 'https://media.tenor.com/39xI3TjG3yIAAAAC/science-experiment.gif',
+    previewUrl: 'https://media.tenor.com/39xI3TjG3yIAAAAC/science-experiment.gif',
+    tag: 'LAB',
+  },
+
+  // Gaming
+  {
+    id: 'tenor-gg-ez',
+    title: 'Victory Dance GG',
+    category: 'gaming',
+    url: 'https://media.tenor.com/lEaL5P8o83MAAAAC/victory-dance.gif',
+    previewUrl: 'https://media.tenor.com/lEaL5P8o83MAAAAC/victory-dance.gif',
+    tag: 'GG WP',
+  },
+  {
+    id: 'tenor-rage-quit',
+    title: 'Keyboard Smash Rage',
+    category: 'gaming',
+    url: 'https://media.tenor.com/w9cWzP16QZ8AAAAC/rage-keyboard.gif',
+    previewUrl: 'https://media.tenor.com/w9cWzP16QZ8AAAAC/rage-keyboard.gif',
+    tag: 'RAGE',
+  },
+  {
+    id: 'tenor-shades-deal',
+    title: 'Deal With It Shades',
+    category: 'gaming',
+    url: 'https://media.tenor.com/vH_4e4PjCxsAAAAC/deal-with-it.gif',
+    previewUrl: 'https://media.tenor.com/vH_4e4PjCxsAAAAC/deal-with-it.gif',
+    tag: 'PRO',
+  },
+
+  // Animals
+  {
+    id: 'tenor-cat-vibing',
+    title: 'Cat Vibing Bobbing Head',
+    category: 'animals',
+    url: 'https://media.tenor.com/7gK5Yh4Zq9MAAAAC/cat-vibing.gif',
+    previewUrl: 'https://media.tenor.com/7gK5Yh4Zq9MAAAAC/cat-vibing.gif',
+    tag: 'VIBE',
+  },
+  {
+    id: 'tenor-dog-smile',
+    title: 'Golden Retriever Smile',
+    category: 'animals',
+    url: 'https://media.tenor.com/M6LgO3eRzH4AAAAC/dog-smile.gif',
+    previewUrl: 'https://media.tenor.com/M6LgO3eRzH4AAAAC/dog-smile.gif',
+    tag: 'HAPPY',
+  },
+  {
+    id: 'tenor-otter-heart',
+    title: 'Cute Otter Floating',
+    category: 'animals',
+    url: 'https://media.tenor.com/Y0q8qM4xQzAAAAAC/otter-cute.gif',
+    previewUrl: 'https://media.tenor.com/Y0q8qM4xQzAAAAAC/otter-cute.gif',
+    tag: 'WHOLESOME',
+  },
+];
 
 export interface GifStickerDef {
   id: string;
@@ -28,7 +202,68 @@ export const GIF_STICKERS: GifStickerDef[] = [
   { id: 'gif-clap', label: 'RESPECT', tag: 'CLAP', bg: 'from-indigo-700 via-sky-600 to-teal-500', accent: '#60a5fa', emoji: '👏', caption: 'PURE RESPECT', anim: 'pulse' },
 ];
 
-export function AnimatedGifSticker({ gifId, compact = false }: { gifId: string; compact?: boolean }) {
+export function parseTenorUrl(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+  // Direct gif or media url
+  if (/^https?:\/\/media\.tenor\.com\/.+\.gif/i.test(trimmed)) {
+    return trimmed;
+  }
+  // Standard tenor.com/view url
+  if (/^https?:\/\/(www\.)?tenor\.com\/view\/.+/i.test(trimmed)) {
+    return trimmed;
+  }
+  // Generic image/gif url
+  if (/^https?:\/\/.+\.gif(\?.*)?$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
+export function AnimatedGifSticker({
+  gifId,
+  gifUrl,
+  caption,
+  compact = false,
+}: {
+  gifId: string;
+  gifUrl?: string;
+  caption?: string;
+  compact?: boolean;
+}) {
+  const [imgError, setImgError] = useState(false);
+  const tenorItem = TENOR_GIFS.find((g) => g.id === gifId);
+  const directUrl =
+    gifUrl ||
+    (gifId.startsWith('http') ? gifId : null) ||
+    tenorItem?.url;
+
+  if (directUrl && !imgError) {
+    return (
+      <div
+        className={`relative overflow-hidden rounded-2xl bg-slate-950 border border-slate-700/80 shadow-md ${
+          compact ? 'w-full h-24' : 'max-w-xs sm:max-w-sm rounded-2xl'
+        }`}
+      >
+        <img
+          src={directUrl}
+          alt={caption || tenorItem?.title || 'Tenor GIF'}
+          onError={() => setImgError(true)}
+          className={`w-full object-cover ${compact ? 'h-full' : 'max-h-60 rounded-xl'}`}
+          loading="lazy"
+        />
+        <a
+          href="https://tenor.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="absolute bottom-1 right-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-extrabold uppercase tracking-widest text-cyan-300 hover:text-white inline-flex items-center gap-1 backdrop-blur-xs"
+        >
+          <span>TENOR</span>
+        </a>
+      </div>
+    );
+  }
+
   const def = GIF_STICKERS.find((g) => g.id === gifId) ?? GIF_STICKERS[0];
   const animClass =
     def.anim === 'bounce'
@@ -64,8 +299,233 @@ export function AnimatedGifSticker({ gifId, compact = false }: { gifId: string; 
           compact ? 'text-[10px]' : 'text-xs'
         }`}
       >
-        {def.caption}
+        {caption || def.caption}
       </span>
+    </div>
+  );
+}
+
+export function TenorGifPicker({
+  onSelectGif,
+  onClose,
+}: {
+  onSelectGif: (gifId: string, label: string, gifUrl?: string) => void;
+  onClose: () => void;
+}) {
+  const [tab, setTab] = useState<'tenor' | 'stickers' | 'link'>('tenor');
+  const [category, setCategory] = useState<string>('all');
+  const [search, setSearch] = useState('');
+  const [pasteUrl, setPasteUrl] = useState('');
+  const [pasteError, setPasteError] = useState('');
+
+  const filteredTenor = useMemo(() => {
+    let list = TENOR_GIFS;
+    if (category !== 'all') {
+      list = list.filter((g) => g.category === category);
+    }
+    const q = search.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (g) =>
+          g.title.toLowerCase().includes(q) ||
+          g.tag.toLowerCase().includes(q) ||
+          g.category.toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [category, search]);
+
+  const handlePasteSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasteError('');
+    const parsed = parseTenorUrl(pasteUrl);
+    if (!parsed) {
+      setPasteError('Please enter a valid Tenor GIF URL or direct .gif link from tenor.com');
+      return;
+    }
+    onSelectGif('tenor-custom', 'Custom Tenor GIF', parsed);
+  };
+
+  return (
+    <div className="w-full sm:w-96 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-3.5 space-y-3">
+      {/* Header with Tenor attribution */}
+      <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
+        <div className="flex items-center gap-2">
+          <Film className="h-4 w-4 text-cyan-500" />
+          <span className="font-display text-sm font-extrabold text-slate-900 dark:text-white">
+            Tenor GIFs
+          </span>
+          <a
+            href="https://tenor.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[10px] font-bold text-cyan-600 dark:text-cyan-400 hover:underline inline-flex items-center gap-0.5"
+          >
+            tenor.com <ExternalLink className="h-2.5 w-2.5" />
+          </a>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close GIF Picker"
+          className="h-7 w-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-600"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Tabs: Tenor Browse, Paste Tenor Link, Classic Stickers */}
+      <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+        <button
+          type="button"
+          onClick={() => setTab('tenor')}
+          className={`flex-1 py-1 px-2 rounded-lg text-xs font-bold transition-colors ${
+            tab === 'tenor'
+              ? 'bg-white dark:bg-slate-900 text-cyan-600 dark:text-cyan-400 shadow-sm'
+              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          Tenor GIFs
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('link')}
+          className={`flex-1 py-1 px-2 rounded-lg text-xs font-bold transition-colors ${
+            tab === 'link'
+              ? 'bg-white dark:bg-slate-900 text-cyan-600 dark:text-cyan-400 shadow-sm'
+              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          Paste Link
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('stickers')}
+          className={`flex-1 py-1 px-2 rounded-lg text-xs font-bold transition-colors ${
+            tab === 'stickers'
+              ? 'bg-white dark:bg-slate-900 text-cyan-600 dark:text-cyan-400 shadow-sm'
+              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          Stickers
+        </button>
+      </div>
+
+      {tab === 'tenor' && (
+        <>
+          {/* Search Bar */}
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search Tenor GIFs (cat, dance, gg, study)…"
+              className="w-full h-8 pl-8 pr-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            />
+          </div>
+
+          {/* Categories */}
+          <div className="flex items-center gap-1 overflow-x-auto pb-1 text-[11px] font-semibold">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'trending', label: '🔥 Hype' },
+              { id: 'reactions', label: '🤣 Reacts' },
+              { id: 'study', label: '📚 Study' },
+              { id: 'gaming', label: '🎮 Gaming' },
+              { id: 'animals', label: '🐱 Animals' },
+            ].map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setCategory(c.id)}
+                className={`px-2 py-0.5 rounded-md whitespace-nowrap transition-colors ${
+                  category === c.id
+                    ? 'bg-cyan-500 text-slate-950 font-bold'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Real Animated Tenor GIF Grid */}
+          <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-0.5">
+            {filteredTenor.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => onSelectGif(g.id, g.title, g.url)}
+                className="group relative overflow-hidden rounded-xl bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-cyan-400 transition-all text-left"
+              >
+                <img
+                  src={g.previewUrl}
+                  alt={g.title}
+                  className="w-full h-24 object-cover group-hover:scale-105 transition-transform duration-200"
+                  loading="lazy"
+                />
+                <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-bold text-white uppercase tracking-wider">
+                  {g.tag}
+                </span>
+              </button>
+            ))}
+            {filteredTenor.length === 0 && (
+              <div className="col-span-2 py-8 text-center text-xs text-slate-400">
+                No matching Tenor GIFs found. Try &ldquo;dance&rdquo;, &ldquo;gg&rdquo;, or switch to Paste Link!
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {tab === 'link' && (
+        <form onSubmit={handlePasteSubmit} className="space-y-3 py-1">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Copy any GIF link from <strong className="text-cyan-500">tenor.com</strong> (e.g. <code>https://tenor.com/view/...</code> or direct <code>.gif</code> URL) and paste it here:
+          </p>
+          <div className="relative">
+            <LinkIcon className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="url"
+              value={pasteUrl}
+              onChange={(e) => {
+                setPasteUrl(e.target.value);
+                setPasteError('');
+              }}
+              placeholder="https://tenor.com/view/..."
+              className="w-full h-9 pl-8 pr-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-cyan-500"
+            />
+          </div>
+          {pasteError && <p className="text-[11px] text-rose-500 font-semibold">{pasteError}</p>}
+          {parseTenorUrl(pasteUrl) && (
+            <div className="rounded-xl overflow-hidden border border-cyan-500/50 bg-black/60 max-h-36 flex items-center justify-center p-1">
+              <img src={parseTenorUrl(pasteUrl) || ''} alt="Tenor Preview" className="max-h-32 object-contain" />
+            </div>
+          )}
+          <button
+            type="submit"
+            className="w-full h-9 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center justify-center gap-1.5"
+          >
+            <Check className="h-4 w-4" /> Send Tenor GIF
+          </button>
+        </form>
+      )}
+
+      {tab === 'stickers' && (
+        <div className="grid grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-0.5">
+          {GIF_STICKERS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => onSelectGif(s.id, s.label)}
+              className="hover:scale-[1.03] active:scale-95 transition-transform"
+            >
+              <AnimatedGifSticker gifId={s.id} compact />
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -155,7 +615,6 @@ export function MemeMakerModal({
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle grid lines
     ctx.strokeStyle = 'rgba(255,255,255,0.08)';
     ctx.lineWidth = 1;
     for (let x = 0; x < w; x += 32) {

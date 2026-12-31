@@ -12,13 +12,13 @@ import {
   generateFreeTutorReply,
   generateFreeVideoStoryboard,
   generateFreeVisualPlan,
-} from './server/freeTutor';
+} from './server/freeTutor.ts';
 import {
   constantTimeTokenCheck,
   decryptPayload,
   encryptPayload,
   type EncryptedBundle,
-} from './server/cryptoVault';
+} from './server/cryptoVault.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

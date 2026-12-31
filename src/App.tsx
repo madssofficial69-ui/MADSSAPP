@@ -29,6 +29,7 @@ import {
   Moon,
   Search,
   Settings,
+  ShieldCheck,
   Sun,
   Swords,
   Target,
@@ -113,6 +114,7 @@ const FutureLabScreen = lazy(() => import('./screens/FutureLabScreen').then((m) 
 const ScienceLabScreen = lazy(() => import('./components/ScienceLabScreen').then((m) => ({ default: m.ScienceLabScreen })));
 const SchoolWorkScreen = lazy(() => import('./screens/SchoolWorkScreen').then((m) => ({ default: m.SchoolWorkScreen })));
 const SchoolEssentialsScreen = lazy(() => import('./screens/SchoolEssentialsScreen').then((m) => ({ default: m.SchoolEssentialsScreen })));
+const AdminScreen = lazy(() => import('./screens/AdminScreen').then((m) => ({ default: m.AdminScreen })));
 
 type TabId =
   | 'home'
@@ -142,6 +144,7 @@ type TabId =
   | 'bossraid'
   | 'habits'
   | 'podcasts'
+  | 'admin'
   | 'more';
 
 // Clean primary desktop navigation (everything else lives neatly inside "More")
@@ -211,11 +214,12 @@ const MORE_CHILD_TABS = new Set<TabId>([
   'health',
   'history',
   'settings',
+  'admin',
   'more',
 ]);
 
 function AuthenticatedShell() {
-  const { profile, privateData, classroom, awardXpAndCoins } = useAuth();
+  const { profile, privateData, classroom, isAdmin, awardXpAndCoins } = useAuth();
   const { follow, call } = useSocial();
   const { inviteModal, openInviteModal, closeInviteModal, activeLiveMatch, closeLiveMatch } = useGameInvites();
   const { isDark, toggleTheme } = useTheme();
@@ -506,6 +510,20 @@ function AuthenticatedShell() {
         </nav>
 
         <div className="p-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => switchTab('admin')}
+              className={`w-full min-h-[38px] px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-extrabold transition-colors ${
+                activeTab === 'admin'
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-400/50 hover:bg-amber-500/25'
+              }`}
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Admin Console
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
@@ -652,10 +670,10 @@ function AuthenticatedShell() {
             device.isDesktop
               ? 'max-w-7xl px-6 py-6 pb-10'
               : device.isTablet
-                ? 'max-w-5xl px-6 py-5 pb-24'
+                ? 'max-w-5xl px-6 py-5 pb-[calc(var(--bottom-nav-height,4rem)+env(safe-area-inset-bottom,0px)+1.5rem)]'
                 : device.isCompactHeight
-                  ? 'max-w-full px-3 py-3 pb-20'
-                  : 'max-w-full px-3.5 py-4 pb-24'
+                  ? 'max-w-full px-3 py-3 pb-[calc(var(--bottom-nav-height,3.25rem)+env(safe-area-inset-bottom,0px)+1rem)]'
+                  : 'max-w-full px-3.5 py-4 pb-[calc(var(--bottom-nav-height,4rem)+env(safe-area-inset-bottom,0px)+1.5rem)]'
           }`}
         >
           {/* Auto-Updating Festival & Event Banner (No Countdown Timers) */}
@@ -847,6 +865,7 @@ function AuthenticatedShell() {
                   onReplayTour={() => setTourOpen(true)}
                 />
               )}
+              {activeTab === 'admin' && isAdmin && <AdminScreen members={members} />}
               {activeTab === 'more' && (
                 <MoreScreen
                   members={members}
@@ -947,6 +966,16 @@ function AuthenticatedShell() {
                   <X className="h-4 w-4" />
                 </button>
               </div>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => switchTab('admin')}
+                  className="w-full p-3 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  Open Admin Console (∞ Coins · Ban Tools)
+                </button>
+              )}
               <div className="grid grid-cols-2 gap-2.5">
                 {MOBILE_MORE_ITEMS.map((item) => {
                   const Icon = item.icon;

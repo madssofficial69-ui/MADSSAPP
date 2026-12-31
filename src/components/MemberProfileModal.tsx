@@ -19,10 +19,13 @@ import {
   Video,
   Volume2,
   X,
+  Box,
+  Coins,
 } from 'lucide-react';
 import { AvatarBadge } from './AvatarBadge';
 import { MemberBadgeChips } from './DeveloperBadge';
 import { Dangerous3DEntryOverlay } from './Dangerous3DEntryOverlay';
+import { Pet3DCanvas } from './Pet3DCanvas';
 import { useAuth } from '../contexts/AuthContext';
 import { useSocial } from '../contexts/SocialContext';
 import { useGameInvites } from '../contexts/GameInviteContext';
@@ -59,7 +62,7 @@ export function MemberProfileModal({
   onMessage,
   onToggleBlock,
 }: MemberProfileModalProps) {
-  const { profile: viewerProfile } = useAuth();
+  const { profile: viewerProfile, isAdmin: viewerIsAdmin, isSuperAdmin: viewerIsSuperAdmin, donateCoinsToMember, banMember, unbanMember } = useAuth();
   const { follow, call } = useSocial();
   const { openInviteModal } = useGameInvites();
   const [busy, setBusy] = useState(false);
@@ -68,6 +71,10 @@ export function MemberProfileModal({
   const [reportReason, setReportReason] = useState('Inappropriate behavior or language');
   const [reportDone, setReportDone] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [show3DPet, setShow3DPet] = useState(false);
+  const [giftAmount, setGiftAmount] = useState('500');
+  const [banReasonInput, setBanReasonInput] = useState('');
+  const [adminStatus, setAdminStatus] = useState<string | null>(null);
 
   const entryAnim = getEntryAnimationDef(member.equippedEntry);
   const speciesId = normalizePetSpeciesId(member.petSpeciesId);
@@ -456,18 +463,45 @@ export function MemberProfileModal({
                 </p>
                 <p className="text-[10px] text-slate-300 truncate">{petSpecies.entryEmoteDesc}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  playEmoteBlast(petSpecies.entryEmoteName);
-                  playPetRoar(speciesId);
-                  setReplaySeed((s) => s + 1);
-                }}
-                className="h-8 px-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0"
-              >
-                <Volume2 className="h-3 w-3" /> Emote
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShow3DPet((v) => !v)}
+                  className={`h-8 px-2.5 rounded-xl border text-[10px] font-extrabold inline-flex items-center gap-1 transition-colors ${
+                    show3DPet
+                      ? 'bg-cyan-500 text-slate-950 border-cyan-300'
+                      : 'bg-slate-800 text-cyan-300 border-cyan-500/40 hover:bg-slate-700'
+                  }`}
+                >
+                  <Box className="h-3 w-3" /> {show3DPet ? 'Hide 3D' : '3D Pet'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playEmoteBlast(petSpecies.entryEmoteName);
+                    playPetRoar(speciesId);
+                    setReplaySeed((s) => s + 1);
+                  }}
+                  className="h-8 px-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[10px] font-extrabold inline-flex items-center gap-1 shrink-0"
+                >
+                  <Volume2 className="h-3 w-3" /> Emote
+                </button>
+              </div>
             </div>
+            {show3DPet && (
+              <div className="mt-3 relative h-48 w-full rounded-xl bg-slate-950 border border-cyan-500/30 overflow-hidden">
+                <Pet3DCanvas
+                  speciesId={speciesId}
+                  accessoryId={petAcc}
+                  stage={member.petStage ?? 2}
+                  className="h-full w-full"
+                  onRoar={() => {
+                    playEmoteBlast(petSpecies.entryEmoteName);
+                    playPetRoar(speciesId);
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           {/* Neutral Report Action (available to everyone — routes to class teacher review) */}
@@ -507,6 +541,91 @@ export function MemberProfileModal({
                     {busy ? 'Sending...' : 'Submit Report'}
                   </button>
                 </div>
+              )}
+            </div>
+          )}
+
+          {/* Admin Quick Controls (Donate Coins + Ban / Unban) */}
+          {!isMe && viewerIsAdmin && (
+            <div className="mt-3 rounded-2xl border border-amber-300/60 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/25 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Admin Controls
+                </span>
+                {member.isAdmin && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-[10px] font-bold text-amber-800 dark:text-amber-200">
+                    Admin
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={1}
+                  max={10000000}
+                  value={giftAmount}
+                  onChange={(e) => setGiftAmount(e.target.value)}
+                  className="w-28 rounded-xl bg-white dark:bg-slate-900 border border-amber-300/70 dark:border-amber-700 px-2.5 py-1.5 text-xs font-bold"
+                  placeholder="Coins"
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    const res = await donateCoinsToMember(member.uid, Number(giftAmount));
+                    setAdminStatus(res.message);
+                    setBusy(false);
+                  }}
+                  className="flex-1 min-h-[34px] rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                >
+                  <Coins className="h-3.5 w-3.5" /> Gift Coins
+                </button>
+              </div>
+              {(!member.isAdmin || viewerIsSuperAdmin) && (
+                <div className="space-y-1.5">
+                  {!member.banned && (
+                    <input
+                      type="text"
+                      maxLength={160}
+                      value={banReasonInput}
+                      onChange={(e) => setBanReasonInput(e.target.value)}
+                      placeholder="Ban reason (optional)"
+                      className="w-full rounded-xl bg-white dark:bg-slate-900 border border-rose-300/70 dark:border-rose-800 px-2.5 py-1.5 text-xs"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        if (member.banned) {
+                          await unbanMember(member.uid);
+                          setAdminStatus(`Unbanned ${member.displayName}.`);
+                        } else {
+                          await banMember(member.uid, banReasonInput);
+                          setAdminStatus(`Banned ${member.displayName}.`);
+                          setBanReasonInput('');
+                        }
+                      } catch (err) {
+                        setAdminStatus(err instanceof Error ? err.message : 'Action failed.');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className={`w-full min-h-[34px] rounded-xl text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                      member.banned ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-600 hover:bg-rose-500'
+                    }`}
+                  >
+                    <Ban className="h-3.5 w-3.5" />
+                    {member.banned ? 'Unban Account' : 'Ban Account'}
+                  </button>
+                </div>
+              )}
+              {adminStatus && (
+                <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">{adminStatus}</p>
               )}
             </div>
           )}

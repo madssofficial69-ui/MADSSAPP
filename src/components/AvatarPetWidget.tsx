@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Dices, Flame, Heart, Sparkles, Utensils, Volume2, Wand2 } from 'lucide-react';
+import { Box, Dices, Flame, Heart, Sparkles, Utensils, Volume2, Wand2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { Pet3DCanvas } from './Pet3DCanvas';
 import {
   buildPetSvgDataUrl,
   getPetMood,
@@ -23,6 +24,7 @@ export function AvatarPetWidget({ compact = false }: { compact?: boolean }) {
   const [msg, setMsg] = useState('');
   const [drawer, setDrawer] = useState<'none' | 'pets' | 'gear'>('none');
   const [emoteSeed, setEmoteSeed] = useState(0);
+  const [view3D, setView3D] = useState(true);
 
   const species = getPetSpecies(pet.speciesId);
   const stage = getPetStageInfo(pet.petXp);
@@ -222,7 +224,19 @@ export function AvatarPetWidget({ compact = false }: { compact?: boolean }) {
             <p className="font-display text-sm font-extrabold text-white truncate">
               {pet.nickname} · <span className="text-cyan-300">{stage.label}</span>
             </p>
-            <div className="flex gap-1 shrink-0">
+            <div className="flex gap-1 shrink-0 flex-wrap justify-end">
+              <button
+                type="button"
+                onClick={() => setView3D((v) => !v)}
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border transition-colors inline-flex items-center gap-1 ${
+                  view3D
+                    ? 'bg-cyan-500 text-slate-950 border-cyan-300 font-extrabold'
+                    : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                }`}
+              >
+                <Box className="h-2.5 w-2.5" />
+                {view3D ? '3D Mode' : 'View in 3D'}
+              </button>
               <button
                 type="button"
                 onClick={() => setDrawer((d) => (d === 'pets' ? 'none' : 'pets'))}
@@ -254,6 +268,31 @@ export function AvatarPetWidget({ compact = false }: { compact?: boolean }) {
           </div>
         </div>
       </div>
+
+      {/* 3D Beast Interactive Stage */}
+      {view3D && (
+        <div className="relative h-56 sm:h-64 w-full rounded-2xl bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 border border-cyan-500/35 overflow-hidden shadow-inner">
+          <Pet3DCanvas
+            speciesId={pet.speciesId}
+            accessoryId={pet.equippedAccessory}
+            stage={stage.stage}
+            className="h-full w-full"
+            onRoar={handleRoar}
+          />
+          <div className="pointer-events-none absolute top-2 left-2 z-10 flex items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded-md bg-black/70 border border-white/20 text-[10px] font-black text-cyan-300 tracking-wider uppercase">
+              Stage {stage.stage} · {stage.label}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRoar}
+            className="absolute bottom-2 right-2 z-10 px-2.5 py-1 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1 shadow-md active:scale-95"
+          >
+            <Volume2 className="h-3 w-3" /> Roar
+          </button>
+        </div>
+      )}
 
       {/* Apex Ability + Entry Emote Banner */}
       <div className="rounded-2xl bg-slate-900/90 border border-slate-700/80 px-3 py-2 flex items-center justify-between gap-2">

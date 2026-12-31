@@ -22,6 +22,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { playTap } from '../lib/sounds';
+import { useAuth } from '../contexts/AuthContext';
 
 export type MoreHubTarget =
   | 'lab'
@@ -45,6 +46,7 @@ export type MoreHubTarget =
   | 'search'
   | 'history'
   | 'settings'
+  | 'admin'
   | 'more';
 
 interface MoreHubScreenProps {
@@ -77,6 +79,7 @@ export function MoreHubScreen({
   onSelect,
   onReplayTour,
 }: MoreHubScreenProps) {
+  const { isAdmin } = useAuth();
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -98,6 +101,30 @@ export function MoreHubScreen({
           App Guide
         </button>
       </div>
+
+      {isAdmin && (
+        <button
+          type="button"
+          onClick={() => {
+            playTap();
+            onSelect('admin');
+          }}
+          className="w-full rounded-2xl bg-gradient-to-r from-slate-900 via-amber-950 to-slate-900 border border-amber-400/50 p-4 text-left text-white flex items-center justify-between gap-3 hover:brightness-110 transition"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold text-amber-200">Admin Console</p>
+              <p className="text-xs text-slate-300 truncate">
+                ∞ Unlimited Coins · Donate coins · Ban/Unban users · Email bans &amp; Live banner
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 text-amber-300 shrink-0" />
+        </button>
+      )}
 
       {/* Study Shortcuts: School Essentials (all study tools) + School Work (homework board) */}
       <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

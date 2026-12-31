@@ -51,11 +51,20 @@ service cloud.firestore {
         'prithvi15dec@gmail.com'
       ];
     }
+    function isSuperAdminEmail() {
+      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email.lower() in [
+        'deepsaiofficial@gmail.com',
+        'madssofficial69@gmail.com'
+      ];
+    }
+    function isAdmin() {
+      return isSuperAdminEmail() || (hasUserDoc() && 'isAdmin' in myUserData() && myUserData().isAdmin == true);
+    }
     function isModerator() {
-      return isTeacher();
+      return isTeacher() || isAdmin();
     }
     function isNotBanned() {
-      return !(hasUserDoc() && 'banned' in myUserData() && myUserData().banned == true);
+      return isAdmin() || !(hasUserDoc() && 'banned' in myUserData() && myUserData().banned == true);
     }
     function myRole() {
       return hasUserDoc() ? myUserData().role : 'student';
@@ -130,6 +139,7 @@ service cloud.firestore {
         && (!('equippedBadge' in data) || isValidSlugId(data.equippedBadge))
         && (!('equippedEntry' in data) || isValidSlugId(data.equippedEntry))
         && (!('isDeveloper' in data) || data.isDeveloper is bool)
+        && (!('isAdmin' in data) || data.isAdmin is bool)
         && (!('e2eePublicKey' in data) || (data.e2eePublicKey is string && data.e2eePublicKey.size() <= 512))
         && (!('hideOnlineStatus' in data) || data.hideOnlineStatus is bool)
         && (!('hideReadReceipts' in data) || data.hideReadReceipts is bool)
@@ -166,7 +176,7 @@ service cloud.firestore {
           'photoUrl', 'bannerId', 'bio', 'statusText', 'statusEmoji',
           'accentColor', 'pronouns', 'favoriteSubject',
           'isPrivate', 'isOnline', 'lastSeenMs', 'equippedFrame', 'equippedBadge', 'equippedEntry',
-          'isDeveloper', 'e2eePublicKey',
+          'isDeveloper', 'isAdmin', 'e2eePublicKey',
           'hideOnlineStatus', 'hideReadReceipts', 'hideTypingIndicator',
           'allowCalls', 'allowStoryReplies', 'hideLevelCoins', 'allowVideoComments',
           'defaultPostAudience', 'defaultStoryAudience', 'defaultTapeAudience', 'defaultVideoAudience',
@@ -324,7 +334,7 @@ service cloud.firestore {
           'photoUrl', 'bannerId', 'bio', 'statusText', 'statusEmoji',
           'accentColor', 'pronouns', 'favoriteSubject',
           'isPrivate', 'isOnline', 'lastSeenMs', 'equippedFrame', 'equippedBadge', 'equippedEntry',
-          'isDeveloper', 'e2eePublicKey', 'hideOnlineStatus', 'allowCalls', 'hideLevelCoins',
+          'isDeveloper', 'isAdmin', 'e2eePublicKey', 'hideOnlineStatus', 'allowCalls', 'hideLevelCoins',
           'petSpeciesId', 'petNickname', 'petStage', 'petAccessory',
           'banned', 'banReason', 'bannedBy', 'bannedAtMs'
         ])
@@ -726,6 +736,7 @@ service cloud.firestore {
         && (!('banned' in incoming()) || incoming().banned == false)
         && (!('customPowers' in incoming()) || incoming().customPowers.size() == 0)
         && (!('isDeveloper' in incoming()) || incoming().isDeveloper == false || isDeveloperAccount())
+        && (!('isAdmin' in incoming()) || incoming().isAdmin == false || isSuperAdminEmail())
         && (!('equippedBadge' in incoming()) || incoming().equippedBadge != 'developer' || isDeveloperAccount())
         && (
           incoming().classId == '' ||
@@ -750,6 +761,7 @@ service cloud.firestore {
             isOwner(uid) && isNotBanned()
             && incoming().role == existing().role
             && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
+            && (!('isAdmin' in incoming()) || incoming().isAdmin == ('isAdmin' in existing() && existing().isAdmin == true) || isSuperAdminEmail())
             && (!('equippedBadge' in incoming()) || incoming().equippedBadge != 'developer' || ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
             && (
               // Action 1: Full Profile, Character, Pet, Developer badge claim, E2EE public key & theme edit
@@ -758,7 +770,7 @@ service cloud.firestore {
                 'statusText', 'statusEmoji', 'accentColor', 'pronouns',
                 'favoriteSubject', 'isPrivate', 'theme', 'equippedFrame', 'equippedBadge', 'equippedEntry',
                 'petSpeciesId', 'petNickname', 'petStage', 'petAccessory',
-                'isDeveloper', 'e2eePublicKey',
+                'isDeveloper', 'isAdmin', 'e2eePublicKey',
                 'hideOnlineStatus', 'hideReadReceipts', 'hideTypingIndicator',
                 'allowCalls', 'allowStoryReplies', 'hideLevelCoins', 'allowVideoComments',
                 'defaultPostAudience', 'defaultStoryAudience', 'defaultTapeAudience', 'defaultVideoAudience', 'updatedAt'
@@ -778,22 +790,44 @@ service cloud.firestore {
                   'equippedFrame', 'equippedBadge', 'equippedEntry', 'bannerId', 'updatedAt'
                 ])
                 && incoming().xp >= existing().xp && incoming().xp <= existing().xp + 250 && incoming().xp <= 1000000
-                && incoming().coins >= 0 && incoming().coins <= existing().coins + 120 && incoming().coins <= 1000000
+                && incoming().coins >= 0 && incoming().coins <= existing().coins + 120 && incoming().coins <= 999999999
                 && incoming().level >= existing().level && incoming().level <= existing().level + 5 && incoming().level <= 500
                 && incoming().streak >= existing().streak && incoming().streak <= existing().streak + 1
               )
             )
           ) ||
-          // Action 5: Verified teacher ban / unban (cannot ban self or verified developers)
+          // Action 5: Verified teacher ban / unban (cannot ban self, developers, or admins)
           (
             isModerator()
             && uid != request.auth.uid
             && !('isDeveloper' in existing() && existing().isDeveloper == true)
+            && !('isAdmin' in existing() && existing().isAdmin == true)
             && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true))
             && incoming().role == existing().role
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'banned', 'banReason', 'bannedBy', 'bannedAtMs', 'updatedAt'
             ])
+          ) ||
+          // Action 6: Admin ban / unban ANY non-self user (only super-admins can ban other admins)
+          (
+            isAdmin()
+            && uid != request.auth.uid
+            && (!('isAdmin' in existing() && existing().isAdmin == true) || isSuperAdminEmail())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'banned', 'banReason', 'bannedBy', 'bannedAtMs', 'updatedAt'
+            ])
+          ) ||
+          // Action 7: Admin donate coins to any user
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'updatedAt'])
+            && incoming().coins is int && incoming().coins >= 0 && incoming().coins <= 999999999
+          ) ||
+          // Action 8: Super-admin grant or revoke admin access
+          (
+            isSuperAdminEmail()
+            && uid != request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['isAdmin', 'updatedAt'])
           )
         );
       allow delete: if false;
@@ -939,6 +973,7 @@ service cloud.firestore {
           && isValidClassMember(incoming(), uid)
           && (!('banned' in incoming()) || incoming().banned == false)
           && (!('isDeveloper' in incoming()) || incoming().isDeveloper == false || isDeveloperAccount())
+          && (!('isAdmin' in incoming()) || incoming().isAdmin == false || isSuperAdminEmail())
           && (!('equippedBadge' in incoming()) || incoming().equippedBadge != 'developer' || isDeveloperAccount())
           && incoming().joinedAt == request.time
           && (
@@ -964,6 +999,7 @@ service cloud.firestore {
               isOwner(uid) && isClassMember(classId)
               && incoming().role == existing().role
               && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
+              && (!('isAdmin' in incoming()) || incoming().isAdmin == ('isAdmin' in existing() && existing().isAdmin == true) || isSuperAdminEmail())
               && (!('equippedBadge' in incoming()) || incoming().equippedBadge != 'developer' || ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
               && (
                 (
@@ -972,7 +1008,7 @@ service cloud.firestore {
                     'statusText', 'statusEmoji', 'accentColor', 'pronouns',
                     'favoriteSubject', 'isPrivate', 'isOnline', 'equippedFrame', 'equippedBadge', 'equippedEntry',
                     'petSpeciesId', 'petNickname', 'petStage', 'petAccessory',
-                    'isDeveloper', 'e2eePublicKey', 'hideOnlineStatus', 'allowCalls', 'hideLevelCoins'
+                    'isDeveloper', 'isAdmin', 'e2eePublicKey', 'hideOnlineStatus', 'allowCalls', 'hideLevelCoins'
                   ])
                 ) ||
                 incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'lastSeenMs', 'hideOnlineStatus']) ||
@@ -983,11 +1019,25 @@ service cloud.firestore {
               isModerator() && isClassMember(classId)
               && uid != request.auth.uid
               && !('isDeveloper' in existing() && existing().isDeveloper == true)
+              && !('isAdmin' in existing() && existing().isAdmin == true)
               && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true))
               && incoming().role == existing().role
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'banned', 'banReason', 'bannedBy', 'bannedAtMs'
               ])
+            ) ||
+            (
+              isAdmin() && isClassMember(classId)
+              && uid != request.auth.uid
+              && (!('isAdmin' in existing() && existing().isAdmin == true) || isSuperAdminEmail())
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'banned', 'banReason', 'bannedBy', 'bannedAtMs'
+              ])
+            ) ||
+            (
+              isSuperAdminEmail() && isClassMember(classId)
+              && uid != request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['isAdmin'])
             )
           );
         allow delete: if isValidId(uid) && (isOwner(uid) || (isClassMember(classId) && isModerator()));
@@ -1700,16 +1750,42 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // ---------- /bannedEmails/{emailHash} (Single-hash GET for login check only) ----------
+    // ---------- /bannedEmails/{emailHash} (Single-hash GET for login check; Admin managed) ----------
     match /bannedEmails/{emailHash} {
       allow get: if isSignedIn() && isValidId(emailHash);
-      allow list, create, update, delete: if false;
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(emailHash)
+        && incoming().keys().hasAll(['reason', 'bannedBy', 'createdAt'])
+        && incoming().keys().hasOnly(['reason', 'bannedBy', 'createdAt'])
+        && incoming().reason is string && incoming().reason.size() <= 200
+        && incoming().bannedBy is string && incoming().bannedBy.size() <= 40
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(emailHash);
     }
 
-    // ---------- /appConfig/{docId} (Read-only for signed-in users) ----------
+    // ---------- /appConfig/{docId} (Read for signed-in users; Admin managed) ----------
     match /appConfig/{docId} {
       allow get: if isSignedIn() && isValidId(docId);
-      allow list, create, update, delete: if false;
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidId(docId)
+        && incoming().keys().hasAll([
+          'announcementEnabled', 'announcementText', 'announcementType',
+          'maintenanceBanner', 'appVersion', 'latestUpdateTitle', 'latestUpdateBody', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'announcementEnabled', 'announcementText', 'announcementType',
+          'maintenanceBanner', 'appVersion', 'latestUpdateTitle', 'latestUpdateBody', 'updatedAt'
+        ])
+        && incoming().announcementEnabled is bool
+        && incoming().announcementText is string && incoming().announcementText.size() <= 300
+        && incoming().announcementType in ['info', 'update', 'warning']
+        && incoming().maintenanceBanner is bool
+        && incoming().appVersion is string && incoming().appVersion.size() <= 20
+        && incoming().latestUpdateTitle is string && incoming().latestUpdateTitle.size() <= 100
+        && incoming().latestUpdateBody is string && incoming().latestUpdateBody.size() <= 500
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
 
     // ---------- /suggestions/{sugId} (Owner creates & reads own) ----------

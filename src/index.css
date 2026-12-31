@@ -8,6 +8,9 @@
 }
 
 :root {
+  --header-height: 3.5rem;
+  --bottom-nav-height: 4rem;
+  --app-vh: 1vh;
   --madss-grad-a: #1e3a5f;
   --madss-grad-b: #2563eb;
   --madss-grad-c: #0f766e;
@@ -17,6 +20,24 @@
   --madss-surface-border: rgba(15, 23, 42, 0.09);
   --madss-board-neon: #1e3a5f;
   --madss-board-glow: rgba(15, 23, 42, 0.16);
+}
+
+html[data-device="desktop"] {
+  --bottom-nav-height: 0px;
+}
+
+html[data-compact-height="true"] {
+  --header-height: 3rem;
+  --bottom-nav-height: 3.25rem;
+}
+
+#root {
+  min-height: 100dvh;
+  min-height: calc(var(--app-vh, 1vh) * 100);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  overflow-x: hidden;
 }
 
 html[data-accent="cyber"] {

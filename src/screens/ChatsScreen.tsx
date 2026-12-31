@@ -56,7 +56,7 @@ import { StoryStrip, type StoryGroup } from '../components/StoryStrip';
 import { StoryComposerModal } from '../components/StoryComposerModal';
 import { StoryViewer } from '../components/StoryViewer';
 import { MemberProfileModal } from '../components/MemberProfileModal';
-import { AnimatedGifSticker, GIF_STICKERS, MemeMakerModal } from '../components/ChatMediaTools';
+import { AnimatedGifSticker, MemeMakerModal, TenorGifPicker } from '../components/ChatMediaTools';
 import { scanAndReportText } from '../lib/moderation';
 import {
   CHAT_WALLPAPERS,
@@ -726,7 +726,7 @@ export function ChatsScreen({
     }
   };
 
-  const handleSendGif = async (gifId: string, label: string) => {
+  const handleSendGif = async (gifId: string, label: string, gifUrl?: string) => {
     if (!profile || !selectedChat || !canPost || sending) return;
     setSending(true);
     setMsgError(null);
@@ -749,10 +749,10 @@ export function ChatsScreen({
         senderName: profile.displayName,
         senderAvatarId: profile.avatarId,
         senderRole: profile.role,
-        text: '',
+        text: gifUrl || label,
         photoDataUrl: '',
         msgKind: 'gif',
-        gifId,
+        gifId: gifId.slice(0, 40),
         replyToId: replyTo?.id ?? '',
         replyToSender: replyTo?.senderName ?? '',
         replyToSnippet: replyTo ? (replyTo.text || 'Media').slice(0, 120) : '',
@@ -1230,7 +1230,7 @@ export function ChatsScreen({
   };
 
   return (
-    <div className="h-[calc(100dvh-132px)] lg:h-[calc(100dvh-56px)] flex flex-col">
+    <div className="h-[calc(100dvh-var(--header-height,3.5rem)-var(--bottom-nav-height,4rem)-env(safe-area-inset-bottom,0px)-env(safe-area-inset-top,0px)-1.5rem)] lg:h-[calc(100dvh-5rem)] flex flex-col">
       {/* Split Master-Detail Container */}
       <div className="flex-1 min-h-0 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden grid grid-cols-1 lg:grid-cols-12 shadow-sm">
         {/* Left Pane: Chat List */}
@@ -1762,7 +1762,11 @@ export function ChatsScreen({
                               <>
                                 {msg.msgKind === 'gif' && msg.gifId && (
                                   <div className="mb-1.5">
-                                    <AnimatedGifSticker gifId={msg.gifId} />
+                                    <AnimatedGifSticker
+                                      gifId={msg.gifId}
+                                      gifUrl={msg.text && msg.text.startsWith('http') ? msg.text : undefined}
+                                      caption={msg.text && !msg.text.startsWith('http') ? msg.text : undefined}
+                                    />
                                   </div>
                                 )}
                                 {(msg.photoDataUrl || decryptedPhotoMap[msg.id]) && (
@@ -2080,31 +2084,11 @@ export function ChatsScreen({
                   )}
 
                   {showGifPicker && (
-                    <div className="rounded-2xl bg-slate-950 border border-cyan-500/40 p-2.5 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300">
-                          Tap any GIF Sticker to Send Instantly
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setShowGifPicker(false)}
-                          className="text-[10px] text-slate-400 hover:text-white"
-                        >
-                          Close
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-52 overflow-y-auto">
-                        {GIF_STICKERS.map((gif) => (
-                          <button
-                            key={gif.id}
-                            type="button"
-                            onClick={() => void handleSendGif(gif.id, gif.label)}
-                            className="hover:scale-[1.03] active:scale-95 transition-transform"
-                          >
-                            <AnimatedGifSticker gifId={gif.id} compact />
-                          </button>
-                        ))}
-                      </div>
+                    <div className="rounded-2xl overflow-hidden border border-cyan-500/40 shadow-2xl">
+                      <TenorGifPicker
+                        onSelectGif={(id, label, url) => void handleSendGif(id, label, url)}
+                        onClose={() => setShowGifPicker(false)}
+                      />
                     </div>
                   )}
 

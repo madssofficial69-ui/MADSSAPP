@@ -45,7 +45,16 @@ import {
   type UserPrivate,
   type UserProfile,
 } from '../lib/types';
-import { canModerate, isDeveloperEmail, SHOP_ITEMS, VALID_BADGE_IDS, VALID_ENTRY_IDS, VALID_FRAME_IDS } from '../lib/rewards';
+import {
+  canModerate,
+  isAdminEmail,
+  isAdminUser,
+  isDeveloperEmail,
+  SHOP_ITEMS,
+  VALID_BADGE_IDS,
+  VALID_ENTRY_IDS,
+  VALID_FRAME_IDS,
+} from '../lib/rewards';
 import { ensureUserKeyPair } from '../lib/e2ee';
 import { logHistoryEvent } from '../lib/activityHistory';
 import { hashEmail } from '../lib/moderation';
@@ -94,8 +103,14 @@ interface AuthContextValue {
     petStage?: number;
     petAccessory?: string;
   }) => Promise<void>;
+  isAdmin: boolean;
+  isSuperAdmin: boolean;
   banMember: (targetUid: string, reason: string) => Promise<void>;
   unbanMember: (targetUid: string) => Promise<void>;
+  donateCoinsToMember: (targetUid: string, amount: number) => Promise<{ ok: boolean; newBalance?: number; message: string }>;
+  setMemberAdmin: (targetUid: string, makeAdmin: boolean) => Promise<void>;
+  banEmailAddress: (email: string, reason: string) => Promise<void>;
+  unbanEmailAddress: (emailHash: string) => Promise<void>;
   toggleBlockUser: (targetUid: string) => Promise<boolean>;
   toggleHomeworkComplete: (homeworkId: string) => Promise<boolean>;
   toggleSavedPost: (postId: string) => Promise<boolean>;
@@ -234,6 +249,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isDeveloperEmail(firebaseUser?.email) && profile?.isDeveloper !== true) {
       updateDoc(doc(db, 'users', uid), { isDeveloper: true, updatedAt: serverTimestamp() }).catch(() => {});
       updateDoc(memberRef, { isDeveloper: true }).catch(() => {});
+    }
+    // Sync super-admin status for deepsaiofficial@gmail.com and madssofficial69@gmail.com
+    if (isAdminEmail(firebaseUser?.email) && profile?.isAdmin !== true) {
+      updateDoc(doc(db, 'users', uid), { isAdmin: true, updatedAt: serverTimestamp() }).catch(() => {});
+      updateDoc(memberRef, { isAdmin: true }).catch(() => {});
     }
 
     const writePresence = (isOnline: boolean) => {
@@ -887,10 +907,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [profile]
   );
 
+  const isSuperAdmin = isAdminEmail(firebaseUser?.email);
+  const isAdmin = isAdminUser(profile, firebaseUser?.email);
+
   const banMember = useCallback(
     async (targetUid: string, reason: string) => {
-      if (!auth.currentUser || !profile || !canModerate(profile)) {
-        throw new Error('Only verified teachers can moderate class members.');
+      if (!auth.currentUser || !profile || !canModerate(profile, firebaseUser?.email)) {
+        throw new Error('Only admins or verified teachers can ban members.');
       }
       if (!targetUid || targetUid === auth.currentUser.uid) {
         throw new Error('You cannot ban your own account.');
@@ -915,13 +938,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       await batch.commit();
     },
-    [profile]
+    [profile, firebaseUser?.email]
   );
 
   const unbanMember = useCallback(
     async (targetUid: string) => {
-      if (!auth.currentUser || !profile || !canModerate(profile)) {
-        throw new Error('Only verified teachers can unban class members.');
+      if (!auth.currentUser || !profile || !canModerate(profile, firebaseUser?.email)) {
+        throw new Error('Only admins or verified teachers can unban members.');
       }
       if (!targetUid) return;
       const batch = writeBatch(db);
@@ -942,7 +965,102 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       await batch.commit();
     },
-    [profile]
+    [profile, firebaseUser?.email]
+  );
+
+  const donateCoinsToMember = useCallback(
+    async (targetUid: string, amount: number): Promise<{ ok: boolean; newBalance?: number; message: string }> => {
+      if (!auth.currentUser || !profile || !isAdmin) {
+        return { ok: false, message: 'Only admins can donate coins.' };
+      }
+      const safeAmt = Math.round(Number(amount) || 0);
+      if (!targetUid || safeAmt <= 0 || safeAmt > 10_000_000) {
+        return { ok: false, message: 'Enter a valid coin amount between 1 and 10,000,000.' };
+      }
+      try {
+        const userRef = doc(db, 'users', targetUid);
+        const snap = await getDoc(userRef);
+        if (!snap.exists()) {
+          return { ok: false, message: 'Member account not found.' };
+        }
+        const current = Math.max(0, Math.round(Number(snap.data().coins) || 0));
+        const nextCoins = Math.min(999999999, current + safeAmt);
+        await updateDoc(userRef, {
+          coins: nextCoins,
+          updatedAt: serverTimestamp(),
+        });
+        logHistoryEvent({
+          category: 'shop',
+          title: `Gifted ${safeAmt.toLocaleString()} coins`,
+          subtitle: `To ${snap.data().displayName || targetUid}`,
+          meta: 'admin-gift',
+        });
+        return {
+          ok: true,
+          newBalance: nextCoins,
+          message: `Donated ${safeAmt.toLocaleString()} coins! New balance: ${nextCoins.toLocaleString()}.`,
+        };
+      } catch (err) {
+        const info = handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`, true);
+        return { ok: false, message: info.error || 'Could not donate coins.' };
+      }
+    },
+    [profile, isAdmin]
+  );
+
+  const setMemberAdmin = useCallback(
+    async (targetUid: string, makeAdmin: boolean) => {
+      if (!auth.currentUser || !profile || !isSuperAdmin) {
+        throw new Error('Only super-admins can grant or revoke admin access.');
+      }
+      if (!targetUid || targetUid === auth.currentUser.uid) {
+        throw new Error('You cannot change your own admin role.');
+      }
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', targetUid), {
+        isAdmin: makeAdmin,
+        updatedAt: serverTimestamp(),
+      });
+      if (profile.classId) {
+        batch.update(doc(db, 'classes', profile.classId, 'members', targetUid), {
+          isAdmin: makeAdmin,
+        });
+      }
+      await batch.commit();
+    },
+    [profile, isSuperAdmin]
+  );
+
+  const banEmailAddress = useCallback(
+    async (email: string, reason: string) => {
+      if (!auth.currentUser || !profile || !isAdmin) {
+        throw new Error('Only admins can ban email addresses.');
+      }
+      const normalized = email.trim().toLowerCase();
+      if (!normalized || !normalized.includes('@')) {
+        throw new Error('Enter a valid email address.');
+      }
+      const h = await hashEmail(normalized);
+      if (!h) throw new Error('Could not hash email address.');
+      await setDoc(doc(db, 'bannedEmails', h), {
+        reason: (reason.trim() || 'Banned by MADSSAPP Admin.').slice(0, 200),
+        bannedBy: profile.displayName.slice(0, 40),
+        createdAt: serverTimestamp(),
+      });
+    },
+    [profile, isAdmin]
+  );
+
+  const unbanEmailAddress = useCallback(
+    async (emailHash: string) => {
+      if (!auth.currentUser || !profile || !isAdmin) {
+        throw new Error('Only admins can remove banned emails.');
+      }
+      if (!emailHash) return;
+      const { deleteDoc } = await import('firebase/firestore');
+      await deleteDoc(doc(db, 'bannedEmails', emailHash));
+    },
+    [profile, isAdmin]
   );
 
   const toggleBlockUser = useCallback(
@@ -1292,11 +1410,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const item = SHOP_ITEMS.find((i) => i.id === itemId);
       if (!item) return { ok: false, message: 'Item not found.' };
-      const ceiling = 1000000;
+      const ceiling = 999999999;
       const baseCoins = Math.max(0, Math.min(ceiling, Math.round(Number(profile.coins) || 0)));
       const baseXp = Math.max(0, Math.min(ceiling, Math.round(Number(profile.xp) || 0)));
       const baseLevel = Math.max(1, Math.min(500, Math.round(Number(profile.level) || 1)));
-      if (baseCoins < item.price) {
+      if (!isAdmin && baseCoins < item.price) {
         return { ok: false, message: `Need ${item.price - baseCoins} more coins.` };
       }
       const currentUid = auth.currentUser.uid;
@@ -1305,7 +1423,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, message: 'Already unlocked!' };
       }
 
-      const nextCoins = Math.max(0, baseCoins - item.price);
+      const nextCoins = isAdmin ? baseCoins : Math.max(0, baseCoins - item.price);
       const batch = writeBatch(db);
       const userUpdates: Record<string, unknown> = {
         coins: nextCoins,
@@ -1397,7 +1515,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, message: info.error || 'Purchase failed.' };
       }
     },
-    [profile, privateData]
+    [profile, privateData, isAdmin]
   );
 
   const consumeQuizHint = useCallback(async (): Promise<boolean> => {
@@ -1418,8 +1536,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const spendCoins = useCallback(
     async (amount: number): Promise<boolean> => {
       if (!auth.currentUser || !profile) return false;
+      if (isAdmin) return true;
       const safeAmt = Math.round(amount);
-      const baseCoins = Math.max(0, Math.min(1000000, Math.round(Number(profile.coins) || 0)));
+      const baseCoins = Math.max(0, Math.min(999999999, Math.round(Number(profile.coins) || 0)));
       if (safeAmt <= 0 || baseCoins < safeAmt) return false;
       try {
         await updateDoc(doc(db, 'users', auth.currentUser.uid), {
@@ -1432,7 +1551,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [profile]
+    [profile, isAdmin]
   );
 
   return (
@@ -1454,8 +1573,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         joinClassWithCode,
         createClassAsTeacher,
         updateProfileAppearance,
+        isAdmin,
+        isSuperAdmin,
         banMember,
         unbanMember,
+        donateCoinsToMember,
+        setMemberAdmin,
+        banEmailAddress,
+        unbanEmailAddress,
         toggleBlockUser,
         toggleHomeworkComplete,
         toggleSavedPost,

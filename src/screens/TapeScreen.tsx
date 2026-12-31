@@ -445,7 +445,7 @@ export function TapeScreen({ onBack, onAskMork }: TapeScreenProps) {
           <div
             ref={reelRef}
             aria-label="Scrollable Tape feed"
-            className="mx-auto w-full max-w-[380px] h-[72vh] max-h-[660px] min-h-[480px] overflow-y-auto snap-y snap-mandatory scroll-smooth madss-no-scrollbar rounded-3xl bg-slate-950 shadow-xl border border-slate-800"
+            className="mx-auto w-full max-w-[380px] h-[calc(100dvh-var(--header-height,3.5rem)-var(--bottom-nav-height,4rem)-env(safe-area-inset-bottom,0px)-7rem)] min-h-[380px] max-h-[660px] overflow-y-auto snap-y snap-mandatory scroll-smooth madss-no-scrollbar rounded-3xl bg-slate-950 shadow-xl border border-slate-800"
           >
             {visibleTapes.map((tape, i) => {
               const parsed = Math.abs(i - safeIdx) <= 1 ? parseVideoSource(tape.videoUrl, tape.videoDataUrl) : null;

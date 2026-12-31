@@ -71,6 +71,7 @@ export interface UserProfile {
   bannedBy?: string;
   bannedAtMs?: number;
   isDeveloper?: boolean;
+  isAdmin?: boolean;
   customPowers?: string[];
   e2eePublicKey?: string;
   role: UserRole;
@@ -168,6 +169,7 @@ export interface ClassMember {
   bannedBy?: string;
   bannedAtMs?: number;
   isDeveloper?: boolean;
+  isAdmin?: boolean;
   e2eePublicKey?: string;
   role: UserRole;
   joinCode: string;

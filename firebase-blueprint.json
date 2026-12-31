@@ -30,6 +30,7 @@
         "equippedBadge": { "type": "string", "minLength": 1, "maxLength": 40 },
         "equippedEntry": { "type": "string", "minLength": 1, "maxLength": 40 },
         "isDeveloper": { "type": "boolean" },
+        "isAdmin": { "type": "boolean" },
         "e2eePublicKey": { "type": "string", "minLength": 0, "maxLength": 512 },
         "hideOnlineStatus": { "type": "boolean" },
         "hideReadReceipts": { "type": "boolean" },

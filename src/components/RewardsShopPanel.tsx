@@ -18,6 +18,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import {
   ALL_LEVELS,
+  formatCoins,
   getNextXpRank,
   getXpRank,
   RARITY_STYLES,
@@ -57,7 +58,7 @@ type ShopFilter = 'all' | ShopCategory | 'packs' | 'ranks';
 type SortOption = 'featured' | 'price-asc' | 'price-desc' | 'rarity';
 
 export const RewardsShopPanel: React.FC = () => {
-  const { profile, privateData, purchaseShopItem, spendCoins, equipCosmetic, updateProfileAppearance, awardXpAndCoins } = useAuth();
+  const { profile, privateData, isAdmin, purchaseShopItem, spendCoins, equipCosmetic, updateProfileAppearance, awardXpAndCoins } = useAuth();
   const [packPulls, setPackPulls] = useState<{ pack: CardPackDef; pulls: PulledCardResult[] } | null>(null);
   const [showOddsInfo, setShowOddsInfo] = useState(false);
   const [filter, setFilter] = useState<ShopFilter>('all');
@@ -195,7 +196,7 @@ export const RewardsShopPanel: React.FC = () => {
 
   const handleBuyPack = async (pack: CardPackDef) => {
     if (!profile) return;
-    if (profile.coins < CARD_PACK_COST) {
+    if (!isAdmin && profile.coins < CARD_PACK_COST) {
       showToast(false, `Need ${CARD_PACK_COST} coins to open ${pack.name}!`);
       return;
     }
@@ -280,7 +281,7 @@ export const RewardsShopPanel: React.FC = () => {
             <ShoppingBag className="h-5 w-5 opacity-90" />
           </div>
           <p className="mt-2 text-2xl font-extrabold tracking-tight">
-            {`${profile.coins.toLocaleString()} Coins`}
+            {isAdmin ? formatCoins(profile.coins, true) : `${profile.coins.toLocaleString()} Coins`}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-amber-100">
             <span className="inline-flex items-center gap-1">

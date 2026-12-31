@@ -25,17 +25,38 @@ export function isDeveloperUser(
   return Boolean(user?.isDeveloper === true || user?.equippedBadge === 'developer');
 }
 
-/** Format coin balances cleanly. */
-export function formatCoins(coins?: number | null): string {
+export const ADMIN_EMAILS = [
+  'deepsaiofficial@gmail.com',
+  'madssofficial69@gmail.com',
+] as const;
+
+export function isAdminEmail(email?: string | null): boolean {
+  if (typeof email !== 'string') return false;
+  const normalized = email.trim().toLowerCase();
+  return (ADMIN_EMAILS as readonly string[]).includes(normalized);
+}
+
+/** True when account email is a super-admin or carries the granted `isAdmin: true` flag. */
+export function isAdminUser(
+  user?: { isAdmin?: boolean | null } | null,
+  email?: string | null
+): boolean {
+  return Boolean(user?.isAdmin === true || isAdminEmail(email));
+}
+
+/** Format coin balances cleanly (shows ∞ Unlimited for admins). */
+export function formatCoins(coins?: number | null, unlimited = false): string {
+  if (unlimited) return '∞ Unlimited';
   const safe = Math.max(0, Math.round(Number(coins) || 0));
   return safe.toLocaleString();
 }
 
-/** Verified teachers can moderate class posts, chats, announcements, homework, and reports. */
+/** Verified teachers and admins can moderate class posts, chats, announcements, homework, and reports. */
 export function canModerate(
-  user?: { role?: string | null } | null
+  user?: { role?: string | null; isAdmin?: boolean | null } | null,
+  email?: string | null
 ): boolean {
-  return Boolean(user?.role === 'teacher');
+  return Boolean(user?.role === 'teacher' || isAdminUser(user, email));
 }
 
 export const TOTAL_LEVELS = 100;
