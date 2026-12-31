@@ -2,8 +2,15 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, Check, User } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { AVATAR_OPTIONS, type AvatarId } from '../lib/types';
-import { playVictory } from '../lib/sounds';
+import {
+  AVATAR_OPTIONS,
+  ROLE_OPTIONS,
+  SECTION_OPTIONS,
+  type AvatarId,
+  type SectionColorId,
+  type UserRole,
+} from '../lib/types';
+import { playTap, playVictory } from '../lib/sounds';
 
 interface AccountSetupModalProps {
   onComplete: () => void;
@@ -13,6 +20,12 @@ export function AccountSetupModal({ onComplete }: AccountSetupModalProps) {
   const { profile, updateProfileAppearance } = useAuth();
   const [displayName, setDisplayName] = useState(profile?.displayName ?? '');
   const [avatarId, setAvatarId] = useState<AvatarId>(profile?.avatarId ?? 'indigo-owl');
+  const [section, setSection] = useState<SectionColorId>(
+    (SECTION_OPTIONS.find((s) => s.id === profile?.section)?.id ?? 'Blue') as SectionColorId
+  );
+  const [role, setRole] = useState<UserRole>(
+    profile?.role === 'teacher' || profile?.role === 'leader' ? profile.role : 'student'
+  );
   const [bio, setBio] = useState(profile?.bio ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,6 +43,8 @@ export function AccountSetupModal({ onComplete }: AccountSetupModalProps) {
       await updateProfileAppearance({
         displayName: trimmed,
         avatarId,
+        section,
+        role,
         bio: bio.trim(),
       });
       playVictory();
@@ -49,7 +64,7 @@ export function AccountSetupModal({ onComplete }: AccountSetupModalProps) {
         initial={{ opacity: 0, y: 14, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.2 }}
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0d1424] border border-slate-200 dark:border-slate-800 p-7 sm:p-8 shadow-xl space-y-6"
+        className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0d1424] border border-slate-200 dark:border-slate-800 p-7 sm:p-8 shadow-xl space-y-5"
       >
         <div className="text-center space-y-2">
           <div className="mx-auto h-14 w-14 rounded-2xl overflow-hidden bg-[#0a1d4f] shadow-[0_8px_24px_rgba(6,182,212,0.28)]">
@@ -60,10 +75,10 @@ export function AccountSetupModal({ onComplete }: AccountSetupModalProps) {
             />
           </div>
           <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Set up your account
+            Set up your profile
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Choose how you appear in chats, 3D Arena challenges, and posts.
+            Pick your name, class section color, and school role.
           </p>
         </div>
 
@@ -96,6 +111,64 @@ export function AccountSetupModal({ onComplete }: AccountSetupModalProps) {
                 placeholder="Your name or gamertag"
                 className="w-full h-11 rounded-xl bg-slate-50 dark:bg-[#070b14] border border-slate-200 dark:border-slate-700/80 pl-10 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20"
               />
+            </div>
+          </div>
+
+          <div>
+            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+              Class Section
+            </span>
+            <div className="grid grid-cols-4 gap-2">
+              {SECTION_OPTIONS.map((sec) => {
+                const active = section === sec.id;
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => {
+                      playTap();
+                      setSection(sec.id);
+                    }}
+                    className={`h-10 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                      active
+                        ? `${sec.badge} border-current ring-2 ring-cyan-400/60`
+                        : 'bg-slate-50 dark:bg-[#070b14] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <span className={`h-2.5 w-2.5 rounded-full ${sec.swatch}`} />
+                    <span>{sec.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+              Role
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {ROLE_OPTIONS.map((r) => {
+                const active = role === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      playTap();
+                      setRole(r.id);
+                    }}
+                    className={`h-10 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                      active
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                        : 'bg-slate-50 dark:bg-[#070b14] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <span>{r.emoji}</span>
+                    <span>{r.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

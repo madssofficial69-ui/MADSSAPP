@@ -659,21 +659,6 @@ button:not(:disabled):active,
   animation: none;
 }
 
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.35);
-  border-radius: 999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(71, 85, 105, 0.55);
-}
-
 @keyframes madssScreenEnter {
   0% { opacity: 0.92; transform: translate3d(0, 4px, 0); }
   100% { opacity: 1; transform: translate3d(0, 0, 0); }

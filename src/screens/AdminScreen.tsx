@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   CheckCircle2,
   Coins,
@@ -26,10 +27,16 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
-import { DEFAULT_APP_CONFIG, subscribeAppConfig, type AppConfig } from '../lib/moderation';
+import {
+  clearAppConfigBanner,
+  DEFAULT_APP_CONFIG,
+  isBlockedBannerText,
+  subscribeAppConfig,
+  type AppConfig,
+} from '../lib/moderation';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { playCoin, playSuccessFanfare, playTap } from '../lib/sounds';
-import type { ClassMember, SafetyReport } from '../lib/types';
+import { formatRoleLabel, getSectionOption, type ClassMember, type SafetyReport } from '../lib/types';
 
 interface AdminScreenProps {
   members: ClassMember[];
@@ -52,6 +59,8 @@ export function AdminScreen({ members }: AdminScreenProps) {
     unbanMember,
     donateCoinsToMember,
     setMemberAdmin,
+    deleteMemberAccount,
+    purgeNonAdminAccounts,
     banEmailAddress,
     unbanEmailAddress,
   } = useAuth();
@@ -60,6 +69,7 @@ export function AdminScreen({ members }: AdminScreenProps) {
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmPurge, setConfirmPurge] = useState(false);
 
   // Coin gifting
   const [giftAmounts, setGiftAmounts] = useState<Record<string, string>>({});
@@ -221,6 +231,23 @@ export function AdminScreen({ members }: AdminScreenProps) {
     }
   };
 
+  const handleDeleteMember = async (member: ClassMember) => {
+    setBusyId(`del_${member.uid}`);
+    playTap();
+    const res = await deleteMemberAccount(member.uid);
+    showToast(res.ok, res.message);
+    setBusyId(null);
+  };
+
+  const handlePurgeNonAdmins = async () => {
+    setBusyId('purge_all');
+    playTap();
+    const res = await purgeNonAdminAccounts();
+    setConfirmPurge(false);
+    setBusyId(null);
+    showToast(res.ok, res.message);
+  };
+
   const handleBanEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailInput.trim()) return;
@@ -239,23 +266,55 @@ export function AdminScreen({ members }: AdminScreenProps) {
 
   const handleSaveBanner = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleaned = config.announcementText.trim().slice(0, 300);
+    if (cleaned && isBlockedBannerText(cleaned)) {
+      showToast(false, 'That banner message contains blocked wording and cannot be saved.');
+      return;
+    }
     setSavingBanner(true);
     try {
       await setDoc(doc(db, 'appConfig', 'main'), {
-        announcementEnabled: Boolean(config.announcementEnabled),
-        announcementText: config.announcementText.trim().slice(0, 300),
+        announcementEnabled: Boolean(config.announcementEnabled) && cleaned.length > 0,
+        announcementText: cleaned,
         announcementType: config.announcementType,
-        maintenanceBanner: Boolean(config.maintenanceBanner),
+        maintenanceBanner: false,
         appVersion: (config.appVersion.trim() || '3.0').slice(0, 20),
         latestUpdateTitle: config.latestUpdateTitle.trim().slice(0, 100),
         latestUpdateBody: config.latestUpdateBody.trim().slice(0, 500),
         updatedAt: serverTimestamp(),
       });
       playSuccessFanfare();
-      showToast(true, 'Global banner saved and pushed live!');
+      showToast(true, 'Global banner saved.');
     } catch (err) {
       const info = handleFirestoreError(err, OperationType.UPDATE, 'appConfig/main', true);
       showToast(false, info.error || 'Could not update banner.');
+    } finally {
+      setSavingBanner(false);
+    }
+  };
+
+  const handleClearBanner = async () => {
+    setSavingBanner(true);
+    try {
+      await clearAppConfigBanner({
+        appVersion: config.appVersion,
+        latestUpdateTitle: '',
+        latestUpdateBody: '',
+      });
+      setConfig((c) => ({
+        ...c,
+        announcementEnabled: false,
+        announcementText: '',
+        announcementType: 'info',
+        maintenanceBanner: false,
+        latestUpdateTitle: '',
+        latestUpdateBody: '',
+      }));
+      playSuccessFanfare();
+      showToast(true, 'Global banner cleared and hidden.');
+    } catch (err) {
+      const info = handleFirestoreError(err, OperationType.UPDATE, 'appConfig/main', true);
+      showToast(false, info.error || 'Could not clear banner.');
     } finally {
       setSavingBanner(false);
     }
@@ -384,16 +443,60 @@ export function AdminScreen({ members }: AdminScreenProps) {
         })}
       </div>
 
-      {/* Members Tab: Donate Coins + Ban/Unban + Make Admin */}
+      {/* Members Tab: Donate Coins + Ban/Unban + Delete + Make Admin */}
       {tab === 'members' && (
         <div className="space-y-3">
+          {/* Danger Zone: Purge Non-Admin Member Accounts */}
+          <div className="rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/70 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-extrabold text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                Account Directory Cleanup
+              </p>
+              <p className="text-[11px] text-rose-700/90 dark:text-rose-300/90 mt-0.5">
+                Remove old test or non-admin member profiles from MEHTAMEDIA directory. (Admin accounts stay safe; Firebase Auth emails can also be cleared inside Firebase Console → Authentication.)
+              </p>
+            </div>
+            {confirmPurge ? (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={busyId === 'purge_all'}
+                  onClick={() => void handlePurgeNonAdmins()}
+                  className="min-h-[36px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold disabled:opacity-50"
+                >
+                  {busyId === 'purge_all' ? 'Removing…' : 'Confirm Remove All'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmPurge(false)}
+                  className="min-h-[36px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  setConfirmPurge(true);
+                }}
+                className="min-h-[36px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Remove All {members.filter((m) => !m.isAdmin).length} Non-Admin Accounts
+              </button>
+            )}
+          </div>
+
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search members by name (e.g. Akhilesh), role, or UID..."
+              placeholder="Search members by name, section, role, or UID..."
               className="w-full rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 pl-10 pr-4 py-2.5 text-xs font-medium outline-none focus:border-amber-400"
             />
           </div>
@@ -441,8 +544,14 @@ export function AdminScreen({ members }: AdminScreenProps) {
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono">
-                          {m.role} · {m.uid.slice(0, 14)}…
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono flex items-center gap-1.5 flex-wrap">
+                          <span>{formatRoleLabel(m.role)}</span>
+                          {m.section && (
+                            <span className={`px-1.5 py-0.2 rounded font-sans text-[10px] font-bold ${getSectionOption(m.section).badge}`}>
+                              {getSectionOption(m.section).label}
+                            </span>
+                          )}
+                          <span>· {m.uid.slice(0, 14)}…</span>
                         </p>
                       </div>
                     </div>
@@ -527,6 +636,17 @@ export function AdminScreen({ members }: AdminScreenProps) {
                           <Ban className="h-3.5 w-3.5" />
                           {m.banned ? 'Unban' : 'Ban Account'}
                         </button>
+                        {!m.isAdmin && (
+                          <button
+                            type="button"
+                            disabled={busyId === `del_${m.uid}`}
+                            onClick={() => void handleDeleteMember(m)}
+                            className="min-h-[34px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-xs font-extrabold inline-flex items-center gap-1 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            {busyId === `del_${m.uid}` ? 'Removing…' : 'Remove'}
+                          </button>
+                        )}
                       </div>
                     )}
                     {m.banned && m.banReason && (
@@ -665,24 +785,26 @@ export function AdminScreen({ members }: AdminScreenProps) {
               <option value="update">Update (Green)</option>
               <option value="warning">Warning (Amber)</option>
             </select>
-            <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
-              <input
-                type="checkbox"
-                checked={config.maintenanceBanner}
-                onChange={(e) => setConfig((c) => ({ ...c, maintenanceBanner: e.target.checked }))}
-                className="rounded"
-              />
-              Maintenance Notice
-            </label>
           </div>
 
-          <button
-            type="submit"
-            disabled={savingBanner}
-            className="min-h-[40px] px-5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold disabled:opacity-50"
-          >
-            {savingBanner ? 'Publishing…' : 'Save & Publish Banner'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="submit"
+              disabled={savingBanner}
+              className="min-h-[40px] px-5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold disabled:opacity-50"
+            >
+              {savingBanner ? 'Saving…' : 'Save & Publish Banner'}
+            </button>
+            <button
+              type="button"
+              disabled={savingBanner}
+              onClick={handleClearBanner}
+              className="min-h-[40px] px-4 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/50 text-rose-700 dark:text-rose-300 text-xs font-extrabold disabled:opacity-50 inline-flex items-center gap-1.5"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear &amp; Hide Banner
+            </button>
+          </div>
         </form>
       )}
 

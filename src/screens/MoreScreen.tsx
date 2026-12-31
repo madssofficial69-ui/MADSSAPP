@@ -61,8 +61,12 @@ import {
   AVATAR_OPTIONS,
   BANNER_OPTIONS,
   compressAvatarToDataUrl,
+  formatRoleLabel,
   getBannerGradient,
+  getSectionOption,
   getStoryGradient,
+  ROLE_OPTIONS,
+  SECTION_OPTIONS,
   STATUS_PRESETS,
   type AccentColorId,
   type AvatarId,
@@ -70,16 +74,18 @@ import {
   type ClassMember,
   type FeedPost,
   type ThemePreference,
+  type UserRole,
 } from '../lib/types';
 
 interface MoreScreenProps {
   members: ClassMember[];
   posts: FeedPost[];
   onOpenFeed?: () => void;
+  onOpenAdmin?: () => void;
 }
 
-export function MoreScreen({ members, posts, onOpenFeed }: MoreScreenProps) {
-  const { profile, privateData, updateProfileAppearance, toggleBlockUser, logout } = useAuth();
+export function MoreScreen({ members, posts, onOpenFeed, onOpenAdmin }: MoreScreenProps) {
+  const { profile, privateData, isAdmin, updateProfileAppearance, toggleBlockUser, logout } = useAuth();
   const { follow } = useSocial();
   const {
     preference,
@@ -105,6 +111,10 @@ export function MoreScreen({ members, posts, onOpenFeed }: MoreScreenProps) {
   const [accentColor, setAccentColor] = useState<AccentColorId>(profile?.accentColor || 'indigo');
   const [pronouns, setPronouns] = useState(profile?.pronouns ?? '');
   const [favoriteSubject, setFavoriteSubject] = useState(profile?.favoriteSubject ?? '');
+  const [section, setSection] = useState<string>(profile?.section || 'Blue');
+  const [role, setRole] = useState<UserRole>(
+    profile?.role === 'teacher' || profile?.role === 'leader' ? profile.role : 'student'
+  );
   const [isPrivate, setIsPrivate] = useState<boolean>(Boolean(profile?.isPrivate));
   const [privacyBusy, setPrivacyBusy] = useState(false);
   const [compressing, setCompressing] = useState(false);
@@ -148,6 +158,8 @@ export function MoreScreen({ members, posts, onOpenFeed }: MoreScreenProps) {
     setAccentColor(profile.accentColor || 'indigo');
     setPronouns(profile.pronouns ?? '');
     setFavoriteSubject(profile.favoriteSubject ?? '');
+    setSection(profile.section || 'Blue');
+    setRole(profile.role === 'teacher' || profile.role === 'leader' ? profile.role : 'student');
     setIsPrivate(Boolean(profile.isPrivate));
   }, [profile?.uid]);
 
@@ -200,6 +212,8 @@ export function MoreScreen({ members, posts, onOpenFeed }: MoreScreenProps) {
         accentColor,
         pronouns,
         favoriteSubject,
+        section,
+        role,
         isPrivate,
         theme: preference,
       });
@@ -243,6 +257,28 @@ export function MoreScreen({ members, posts, onOpenFeed }: MoreScreenProps) {
           rarity={entryAnim.rarity}
           onDone={() => setShowEntryOverlay(false)}
         />
+      )}
+      {isAdmin && onOpenAdmin && (
+        <section className="rounded-2xl bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-orange-500/20 border border-amber-400/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ShieldCheck className="h-5 w-5 text-amber-500 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-slate-900 dark:text-amber-200">
+                Super Admin Access Enabled (∞ Coins)
+              </p>
+              <p className="text-[11px] text-slate-600 dark:text-amber-100/80 truncate">
+                Manage accounts, donate coins, ban emails, or remove old test accounts.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAdmin}
+            className="min-h-[36px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold shrink-0"
+          >
+            Open Admin Console
+          </button>
+        </section>
       )}
       {/* Profile Hero & High-Contrast Entry Board */}
       <section
@@ -358,12 +394,19 @@ export function MoreScreen({ members, posts, onOpenFeed }: MoreScreenProps) {
                 {isPrivate ? 'Private ID' : 'Public ID'}
               </span>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {profile?.grade === 'School'
-                ? 'MADSSAPP Community'
-                : `${profile?.grade} · Section ${profile?.section}`}
-              {' · '}
-              {isTeacher ? 'Teacher' : 'Student'}
+            <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
+              <span>{profile?.grade === 'School' ? 'MADSSAPP' : profile?.grade}</span>
+              <span>·</span>
+              {(() => {
+                const sec = getSectionOption(section);
+                return (
+                  <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${sec.badge}`}>
+                    <span className={`h-2 w-2 rounded-full ${sec.swatch}`} />
+                    {sec.label}
+                  </span>
+                );
+              })()}
+              <span>· {formatRoleLabel(role)}</span>
               {pronouns ? ` · ${pronouns}` : ''}
             </p>
             {profile?.uid && (
@@ -690,6 +733,67 @@ export function MoreScreen({ members, posts, onOpenFeed }: MoreScreenProps) {
                 placeholder="e.g. she/her"
                 className="w-full min-h-[42px] rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3.5 text-sm"
               />
+            </div>
+          </div>
+
+          {/* Class Section & School Role */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <span className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                Class Section
+              </span>
+              <div className="grid grid-cols-4 gap-1.5">
+                {SECTION_OPTIONS.map((sec) => {
+                  const active = section === sec.id;
+                  return (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() => {
+                        playTap();
+                        setSection(sec.id);
+                      }}
+                      className={`min-h-[38px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all ${
+                        active
+                          ? `${sec.badge} border-current ring-2 ring-cyan-400/50`
+                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <span className={`h-2.5 w-2.5 rounded-full ${sec.swatch}`} />
+                      <span>{sec.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                Role
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {ROLE_OPTIONS.map((r) => {
+                  const active = role === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => {
+                        playTap();
+                        setRole(r.id);
+                      }}
+                      className={`min-h-[38px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all ${
+                        active
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <span>{r.emoji}</span>
+                      <span>{r.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

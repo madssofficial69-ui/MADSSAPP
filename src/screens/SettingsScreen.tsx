@@ -26,6 +26,7 @@ import {
   PartyPopper,
   PlayCircle,
   RefreshCw,
+  Search,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -356,13 +357,27 @@ export function SettingsScreen({
     }
   };
 
+  const [searchQuery, setSearchQuery] = useState('');
+
   return (
     <div className="max-w-3xl mx-auto space-y-5 pb-10">
       <div>
         <h1 className="font-display text-2xl font-extrabold tracking-tight">Settings</h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          MADSSAPP — All in one, its perfect and fun!
+          MEHTAMEDIA — All in one, its perfect and fun!
         </p>
+      </div>
+
+      {/* Settings Search / Finder */}
+      <div className="relative">
+        <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search all settings (e.g. sound, theme, permissions, PIN, privacy)..."
+          className="w-full h-11 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 pl-10 pr-4 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 shadow-sm"
+        />
       </div>
 
       {onReplayTour && (
@@ -1265,6 +1280,7 @@ export function SettingsScreen({
               {(() => {
                 const labels: Record<string, string> = {
                   hero: 'XP Hero Board',
+                  countdown: 'New Year Countdown',
                   quick: 'Quick-Launch Deck',
                   notices: 'Stats & School Notices',
                   pet: 'Buddy Pet Widget',

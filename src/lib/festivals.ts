@@ -28,20 +28,20 @@ function getMonthDay(date: Date): { month: number; day: number; dayOfWeek: numbe
 export function getActiveFestival(now: Date = new Date()): FestivalEvent {
   const { month, day, dayOfWeek } = getMonthDay(now);
 
-  // New Year Celebration (Dec 30 – Jan 5)
-  if ((month === 12 && day >= 30) || (month === 1 && day <= 5)) {
+  // New Year Celebration + 1 Full Week of 2x EXP (Dec 30 – Jan 7)
+  if ((month === 12 && day >= 30) || (month === 1 && day <= 7)) {
     return {
       id: 'new-year',
-      name: 'New Year Celebration',
+      name: month === 1 ? 'New Year 2× EXP Week' : 'New Year Celebration',
       emoji: '🎆',
-      badge: 'Event Active',
-      greeting: 'Happy New Year, Champion!',
-      description: 'Fresh year energy across every 3D arena, lab bench, and study quest.',
+      badge: '2× EXP Week',
+      greeting: month === 1 ? 'Happy New Year! 2× EXP Week (Jan 1–7)' : 'Countdown to 2× EXP Week!',
+      description: '1 full week of 2× XP across every 3D race, game, lab experiment, and quiz.',
       accentHex: '#f59e0b',
       bannerGradient: 'from-amber-500/20 via-fuchsia-500/15 to-cyan-500/20',
       xpMultiplier: 2,
       coinMultiplier: 2,
-      perks: ['2x XP & Coins on all games', 'Golden festive theme active', 'Bonus quiz streak rewards'],
+      perks: ['2× EXP Week (Jan 1–7)', '2× Coins on wins', 'Champagne festive banner'],
       themeTag: 'festival',
     };
   }

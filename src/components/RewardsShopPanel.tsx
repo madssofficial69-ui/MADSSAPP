@@ -66,6 +66,7 @@ export const RewardsShopPanel: React.FC = () => {
   const [sortBy, setSortBy] = useState<SortOption>('featured');
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [search, setSearch] = useState('');
+  const [shopPage, setShopPage] = useState(1);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [previewAnimMap, setPreviewAnimMap] = useState<Record<string, number>>({});
   const [stageEntryId, setStageEntryId] = useState<string | null>(null);
@@ -109,6 +110,7 @@ export const RewardsShopPanel: React.FC = () => {
       banner: 0,
       soundpack: 0,
       entry: 0,
+      mork: 0,
     };
     SHOP_ITEMS.forEach((i) => {
       counts[i.category] += 1;
@@ -171,6 +173,18 @@ export const RewardsShopPanel: React.FC = () => {
       } finally {
         setBusyId(null);
       }
+      return;
+    }
+    if (item.category === 'mork') {
+      setBusyId(item.id);
+      const ok = await equipCosmetic('mork', item.id);
+      setBusyId(null);
+      if (!ok) {
+        showToast(false, `Could not equip ${item.name} right now.`);
+        return;
+      }
+      playSuccessFanfare();
+      showToast(true, `${item.name} is now your active 3D Mork Buddy!`);
       return;
     }
     if (item.category !== 'frame' && item.category !== 'badge' && item.category !== 'entry') return;
@@ -372,14 +386,20 @@ export const RewardsShopPanel: React.FC = () => {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={`Search ${SHOP_ITEMS.length} shop items (frames, badges, banners, sounds...)`}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setShopPage(1);
+              }}
+              placeholder={`Search ${SHOP_ITEMS.length} shop items (520 Mork buddies, frames, badges, banners...)`}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-8 text-xs font-medium text-slate-900 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:ring-indigo-900/40"
             />
             {search && (
               <button
                 type="button"
-                onClick={() => setSearch('')}
+                onClick={() => {
+                  setSearch('');
+                  setShopPage(1);
+                }}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
               >
                 <X className="h-3.5 w-3.5" />
@@ -389,7 +409,10 @@ export const RewardsShopPanel: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={rarityFilter}
-              onChange={(e) => setRarityFilter(e.target.value as 'all' | ShopRarity)}
+              onChange={(e) => {
+                setRarityFilter(e.target.value as 'all' | ShopRarity);
+                setShopPage(1);
+              }}
               aria-label="Filter by rarity"
               className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
@@ -401,7 +424,10 @@ export const RewardsShopPanel: React.FC = () => {
             </select>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              onChange={(e) => {
+                setSortBy(e.target.value as SortOption);
+                setShopPage(1);
+              }}
               aria-label="Sort shop items"
               className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
@@ -412,7 +438,10 @@ export const RewardsShopPanel: React.FC = () => {
             </select>
             <button
               type="button"
-              onClick={() => setOwnedOnly((v) => !v)}
+              onClick={() => {
+                setOwnedOnly((v) => !v);
+                setShopPage(1);
+              }}
               className={`rounded-xl px-3 py-2 text-xs font-bold transition ${
                 ownedOnly
                   ? 'bg-emerald-600 text-white'
@@ -430,6 +459,7 @@ export const RewardsShopPanel: React.FC = () => {
         {(
           [
             { id: 'all', label: `All (${SHOP_ITEMS.length})` },
+            { id: 'mork', label: `Mork AI (${categoryCounts.mork})` },
             { id: 'packs', label: `Card Packs (${CARD_PACKS.length})` },
             { id: 'entry', label: `Entry FX (${categoryCounts.entry})` },
             { id: 'frame', label: `Frames (${categoryCounts.frame})` },
@@ -446,6 +476,7 @@ export const RewardsShopPanel: React.FC = () => {
             onClick={() => {
               playSwitch();
               setFilter(tab.id);
+              setShopPage(1);
             }}
             className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
               filter === tab.id
@@ -711,17 +742,50 @@ export const RewardsShopPanel: React.FC = () => {
             <div className="rounded-3xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-400">
               No shop items match your current filter. Try clearing your search!
             </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {visibleItems.map((item) => {
+          ) : (() => {
+            const pageSize = 24;
+            const totalPages = Math.max(1, Math.ceil(visibleItems.length / pageSize));
+            const safePage = Math.min(shopPage, totalPages);
+            const pagedItems = visibleItems.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+            return (
+            <div className="space-y-4">
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-bold">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setShopPage((p) => Math.max(1, p - 1))}
+                    className="rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40"
+                  >
+                    ← Prev
+                  </button>
+                  <span className="text-slate-600 dark:text-slate-300 tabular-nums">
+                    Page {safePage} / {totalPages} · Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, visibleItems.length)} of {visibleItems.length}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setShopPage((p) => Math.min(totalPages, p + 1))}
+                    className="rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40"
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {pagedItems.map((item) => {
+                const activeMork = profile.equippedMork || 'neko';
                 const isEquipped =
                   (item.category === 'frame' && profile.equippedFrame === item.id) ||
                   (item.category === 'badge' && profile.equippedBadge === item.id) ||
                   (item.category === 'entry' && profile.equippedEntry === item.id) ||
                   (item.category === 'banner' && profile.bannerId === item.id) ||
+                  (item.category === 'mork' && activeMork === item.id.replace(/^mork-/, '')) ||
                   (item.category === 'soundpack' && activeSoundPack === item.id);
-                const isOwned = !item.consumable && (owned.has(item.id) || isEquipped);
-                const canAfford = profile.coins >= item.price;
+                const isOwned =
+                  item.price === 0 || (!item.consumable && (isAdmin || owned.has(item.id) || isEquipped));
+                const canAfford = isAdmin || profile.coins >= item.price;
                 const rarityStyle = RARITY_STYLES[item.rarity];
                 const entryDef = item.category === 'entry' ? getEntryAnimationDef(item.id) : null;
                 const previewKey = previewAnimMap[item.id] ?? 0;
@@ -767,7 +831,9 @@ export const RewardsShopPanel: React.FC = () => {
                                 ? 'sound'
                                 : item.category === 'entry'
                                   ? 'entry fx'
-                                  : item.category}
+                                  : item.category === 'mork'
+                                    ? '3D Mork AI'
+                                    : item.category}
                             </span>
                             {item.effect && (
                               <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
@@ -823,7 +889,11 @@ export const RewardsShopPanel: React.FC = () => {
                                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200'
                             }`}
                           >
-                            {isEquipped ? (item.category === 'banner' || item.category === 'soundpack' ? 'Active' : 'Equipped') : 'Equip'}
+                            {isEquipped
+                              ? item.category === 'banner' || item.category === 'soundpack' || item.category === 'mork'
+                                ? 'Active'
+                                : 'Equipped'
+                              : 'Equip'}
                           </button>
                         ) : (
                           <button
@@ -840,8 +910,33 @@ export const RewardsShopPanel: React.FC = () => {
                   </div>
                 );
               })}
+              </div>
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-bold">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setShopPage((p) => Math.max(1, p - 1))}
+                    className="rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40"
+                  >
+                    ← Prev
+                  </button>
+                  <span className="text-slate-600 dark:text-slate-300 tabular-nums">
+                    Page {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setShopPage((p) => Math.min(totalPages, p + 1))}
+                    className="rounded-xl bg-slate-100 dark:bg-slate-800 px-3 py-1.5 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40"
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
             </div>
-          )}
+            );
+          })()}
         </>
       )}
 

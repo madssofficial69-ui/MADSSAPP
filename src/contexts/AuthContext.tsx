@@ -10,22 +10,24 @@ import {
   type User,
 } from 'firebase/auth';
 import {
+  collection,
+  deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
   auth,
   db,
   handleFirestoreError,
-  isValidUsername,
-  normalizeUsername,
   OperationType,
-  usernameToInternalEmail,
 } from '../lib/firebase';
 import {
   computeLevelFromXp,
@@ -41,9 +43,11 @@ import {
   type ChatWallpaperId,
   type ClassCodeDoc,
   type Classroom,
+  type SectionColorId,
   type ThemePreference,
   type UserPrivate,
   type UserProfile,
+  type UserRole,
 } from '../lib/types';
 import {
   canModerate,
@@ -54,6 +58,7 @@ import {
   VALID_BADGE_IDS,
   VALID_ENTRY_IDS,
   VALID_FRAME_IDS,
+  VALID_MORK_IDS,
 } from '../lib/rewards';
 import { ensureUserKeyPair } from '../lib/e2ee';
 import { logHistoryEvent } from '../lib/activityHistory';
@@ -67,12 +72,14 @@ interface AuthContextValue {
   classroom: Classroom | null;
   profileLoading: boolean;
   authError: string | null;
-  signIn: (usernameOrEmail: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<void>;
   signUp: (params: {
-    username: string;
+    email: string;
     password: string;
     displayName?: string;
     avatarId?: AvatarId;
+    role?: UserRole;
+    section?: SectionColorId | string;
   }) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   sendResetEmail: (email: string) => Promise<void>;
@@ -98,6 +105,9 @@ interface AuthContextValue {
     favoriteSubject?: string;
     isPrivate?: boolean;
     theme?: ThemePreference;
+    role?: UserRole;
+    section?: string;
+    equippedMork?: string;
     petSpeciesId?: string;
     petNickname?: string;
     petStage?: number;
@@ -109,6 +119,8 @@ interface AuthContextValue {
   unbanMember: (targetUid: string) => Promise<void>;
   donateCoinsToMember: (targetUid: string, amount: number) => Promise<{ ok: boolean; newBalance?: number; message: string }>;
   setMemberAdmin: (targetUid: string, makeAdmin: boolean) => Promise<void>;
+  deleteMemberAccount: (targetUid: string) => Promise<{ ok: boolean; message: string }>;
+  purgeNonAdminAccounts: () => Promise<{ ok: boolean; deleted: number; message: string }>;
   banEmailAddress: (email: string, reason: string) => Promise<void>;
   unbanEmailAddress: (emailHash: string) => Promise<void>;
   toggleBlockUser: (targetUid: string) => Promise<boolean>;
@@ -136,7 +148,7 @@ interface AuthContextValue {
   awardXpAndCoins: (xpDelta: number, coinsDelta: number) => Promise<void>;
   spendCoins: (amount: number) => Promise<boolean>;
   purchaseShopItem: (itemId: string) => Promise<{ ok: boolean; message: string }>;
-  equipCosmetic: (slot: 'frame' | 'badge' | 'entry', itemId: string) => Promise<boolean>;
+  equipCosmetic: (slot: 'frame' | 'badge' | 'entry' | 'mork', itemId: string) => Promise<boolean>;
   consumeQuizHint: () => Promise<boolean>;
   e2eeFingerprint: string;
   publishE2eePublicKey: (publicKeyString: string, fingerprint: string) => Promise<void>;
@@ -250,7 +262,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       updateDoc(doc(db, 'users', uid), { isDeveloper: true, updatedAt: serverTimestamp() }).catch(() => {});
       updateDoc(memberRef, { isDeveloper: true }).catch(() => {});
     }
-    // Sync super-admin status for deepsaiofficial@gmail.com and madssofficial69@gmail.com
+    // Sync super-admin status for deepsaiofficial@gmail.com, madssofficial69@gmail.com, and samplayz356@gmail.com
     if (isAdminEmail(firebaseUser?.email) && profile?.isAdmin !== true) {
       updateDoc(doc(db, 'users', uid), { isAdmin: true, updatedAt: serverTimestamp() }).catch(() => {});
       updateDoc(memberRef, { isAdmin: true }).catch(() => {});
@@ -295,7 +307,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('beforeunload', handleUnload);
     };
-  }, [authReady, uid, classId, hideOnline]);
+  }, [authReady, uid, classId, hideOnline, firebaseUser?.email, profile?.isAdmin, profile?.isDeveloper]);
 
   // Public developer badges are intentionally disabled for stealth admin access.
 
@@ -363,7 +375,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       uid,
       displayName: profile.displayName,
       avatarId: profile.avatarId,
-      role: profile.role === 'teacher' ? 'teacher' : 'student',
+      role: profile.role === 'teacher' || profile.role === 'leader' ? profile.role : 'student',
+      section: profile.section || 'Blue',
       joinCode: DEFAULT_SCHOOL_JOIN_CODE,
       joinedAt: now,
     });
@@ -371,7 +384,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     batch.update(doc(db, 'users', uid), {
       classId: DEFAULT_SCHOOL_ID,
       grade: profile.grade || 'School',
-      section: profile.section || 'All',
+      section: profile.section || 'Blue',
       updatedAt: now,
     });
 
@@ -399,47 +412,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const signIn = useCallback(async (usernameOrEmail: string, password: string) => {
-    const trimmed = usernameOrEmail.trim();
-    const internalEmail = trimmed.includes('@')
-      ? trimmed
-      : (() => {
-          if (!isValidUsername(trimmed)) {
-            throw new Error('Use 3–24 letters, numbers, dots, hyphens, or underscores for your username.');
-          }
-          return usernameToInternalEmail(trimmed);
-        })();
-    const cred = await signInWithEmailAndPassword(auth, internalEmail, password);
-    const isBannedEmail = await checkIfEmailBanned(cred.user.email || internalEmail);
+  const signIn = useCallback(async (emailInput: string, password: string) => {
+    const email = emailInput.trim().toLowerCase();
+    if (!email || !email.includes('@') || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error('Please enter a valid email address.');
+    }
+    const cred = await signInWithEmailAndPassword(auth, email, password);
+    const isBannedEmail = await checkIfEmailBanned(cred.user.email || email);
     if (isBannedEmail) {
       await signOut(auth);
-      throw new Error('This account has been permanently blocked from MADSSAPP.');
+      throw new Error('This account has been permanently blocked from MEHTAMEDIA.');
     }
   }, [checkIfEmailBanned]);
 
   const signUp = useCallback(
     async ({
-      username,
+      email: emailInput,
       password,
       displayName,
       avatarId,
+      role,
+      section,
     }: {
-      username: string;
+      email: string;
       password: string;
       displayName?: string;
       avatarId?: AvatarId;
+      role?: UserRole;
+      section?: SectionColorId | string;
     }) => {
-      const cleanUser = normalizeUsername(username);
-      if (!isValidUsername(cleanUser)) {
-        throw new Error('Username must be 3–24 characters using letters, numbers, dots, hyphens, or underscores.');
+      const email = emailInput.trim().toLowerCase();
+      if (!email || !email.includes('@') || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new Error('Please enter a valid email address.');
       }
       if (password.length < 6) {
         throw new Error('Password must be at least 6 characters.');
       }
-      const internalEmail = usernameToInternalEmail(cleanUser);
-      const cleanedName = (displayName ?? cleanUser).trim().slice(0, 40) || cleanUser;
+      const defaultName = email.split('@')[0] || 'Member';
+      const cleanedName = (displayName ?? defaultName).trim().slice(0, 40) || defaultName;
       const chosenAvatar: AvatarId = avatarId ?? 'indigo-owl';
-      const cred = await createUserWithEmailAndPassword(auth, internalEmail, password);
+      const chosenRole: UserRole =
+        role === 'teacher' || role === 'leader' ? role : 'student';
+      const chosenSection = (section ?? 'Blue').trim().slice(0, 10) || 'Blue';
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
       const newUid = cred.user.uid;
       try {
         window.localStorage.setItem(`madss_needs_setup_${newUid}`, '1');
@@ -453,7 +468,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         uid: newUid,
         displayName: cleanedName,
         avatarId: chosenAvatar,
-        role: 'student',
+        role: chosenRole,
+        section: chosenSection,
+        equippedMork: 'neko',
         joinCode: DEFAULT_SCHOOL_JOIN_CODE,
         joinedAt: now,
       });
@@ -462,10 +479,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         uid: newUid,
         displayName: cleanedName,
         avatarId: chosenAvatar,
-        role: 'student',
+        role: chosenRole,
         classId: DEFAULT_SCHOOL_ID,
         grade: 'School',
-        section: 'All',
+        section: chosenSection,
+        equippedMork: 'neko',
         xp: 0,
         level: 1,
         coins: 0,
@@ -478,7 +496,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       batch.set(doc(db, 'userPrivate', newUid), {
         uid: newUid,
-        email: internalEmail.slice(0, 160),
+        email: email.slice(0, 160),
         blockedUserIds: [],
         completedHomeworkIds: [],
         createdAt: now,
@@ -531,6 +549,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           displayName: safeName,
           avatarId: 'indigo-owl' as AvatarId,
           role: 'student',
+          section: 'Blue',
+          equippedMork: 'neko',
           joinCode: DEFAULT_SCHOOL_JOIN_CODE,
           joinedAt: now,
         });
@@ -542,7 +562,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           role: 'student',
           classId: DEFAULT_SCHOOL_ID,
           grade: 'School',
-          section: 'All',
+          section: 'Blue',
+          equippedMork: 'neko',
           xp: 0,
           level: 1,
           coins: 0,
@@ -644,7 +665,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         uid: currentUid,
         displayName: profile.displayName,
         avatarId: profile.avatarId,
-        role: profile.role === 'teacher' ? 'teacher' : 'student',
+        role: profile.role === 'teacher' || profile.role === 'leader' ? profile.role : 'student',
+        section: codeData.section,
         joinCode: codeData.code,
         joinedAt: now,
       });
@@ -789,6 +811,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       favoriteSubject,
       isPrivate,
       theme,
+      role,
+      section,
+      equippedMork,
       petSpeciesId,
       petNickname,
       petStage,
@@ -806,6 +831,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       favoriteSubject?: string;
       isPrivate?: boolean;
       theme?: ThemePreference;
+      role?: UserRole;
+      section?: string;
+      equippedMork?: string;
       petSpeciesId?: string;
       petNickname?: string;
       petStage?: number;
@@ -828,6 +856,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         avatarId: nextAvatar,
       };
 
+      if (role !== undefined && (role === 'student' || role === 'leader' || role === 'teacher')) {
+        userUpdates.role = role;
+        memberUpdates.role = role;
+      }
+      if (section !== undefined && section.trim()) {
+        const cleanSec = section.trim().slice(0, 10);
+        userUpdates.section = cleanSec;
+        memberUpdates.section = cleanSec;
+      }
+      if (equippedMork !== undefined && equippedMork.trim()) {
+        const normMork = equippedMork.trim().replace(/^mork-/, '').slice(0, 40);
+        userUpdates.equippedMork = normMork;
+        memberUpdates.equippedMork = normMork;
+      }
       if (photoUrl !== undefined) {
         const clean = photoUrl.trim().slice(0, 180000);
         userUpdates.photoUrl = clean;
@@ -1057,11 +1099,105 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Only admins can remove banned emails.');
       }
       if (!emailHash) return;
-      const { deleteDoc } = await import('firebase/firestore');
       await deleteDoc(doc(db, 'bannedEmails', emailHash));
     },
     [profile, isAdmin]
   );
+
+  const deleteMemberAccount = useCallback(
+    async (targetUid: string): Promise<{ ok: boolean; message: string }> => {
+      if (!auth.currentUser || !profile || !isAdmin) {
+        return { ok: false, message: 'Only admins can remove accounts.' };
+      }
+      if (!targetUid || targetUid === auth.currentUser.uid) {
+        return { ok: false, message: 'You cannot delete your own active admin account.' };
+      }
+      try {
+        const targetUserSnap = await getDoc(doc(db, 'users', targetUid));
+        if (targetUserSnap.exists() && targetUserSnap.data()?.isAdmin === true) {
+          return { ok: false, message: 'Protected admin accounts cannot be deleted.' };
+        }
+        const targetClassId =
+          (targetUserSnap.exists() ? String(targetUserSnap.data()?.classId || '') : '') ||
+          profile.classId ||
+          DEFAULT_SCHOOL_ID;
+        const batch = writeBatch(db);
+        if (targetClassId) {
+          batch.delete(doc(db, 'classes', targetClassId, 'members', targetUid));
+        }
+        batch.delete(doc(db, 'users', targetUid));
+        batch.delete(doc(db, 'userPrivate', targetUid));
+        await batch.commit();
+        return { ok: true, message: 'Account removed from MEHTAMEDIA directory.' };
+      } catch (err) {
+        const info = handleFirestoreError(err, OperationType.DELETE, `users/${targetUid}`, true);
+        return { ok: false, message: info.error || 'Could not remove account.' };
+      }
+    },
+    [profile, isAdmin]
+  );
+
+  const purgeNonAdminAccounts = useCallback(async (): Promise<{
+    ok: boolean;
+    deleted: number;
+    message: string;
+  }> => {
+    if (!auth.currentUser || !profile || !isAdmin) {
+      return { ok: false, deleted: 0, message: 'Only admins can purge member accounts.' };
+    }
+    try {
+      const classIds = Array.from(new Set([profile.classId || DEFAULT_SCHOOL_ID, DEFAULT_SCHOOL_ID].filter(Boolean)));
+      const adminUids = new Set<string>([auth.currentUser.uid]);
+      const candidateMap = new Map<string, string>();
+
+      for (const cid of classIds) {
+        const [membersSnap, usersSnap] = await Promise.all([
+          getDocs(collection(db, 'classes', cid, 'members')),
+          getDocs(query(collection(db, 'users'), where('classId', '==', cid))).catch(() => null),
+        ]);
+        membersSnap.docs.forEach((d) => {
+          if (d.data().isAdmin === true) adminUids.add(d.id);
+          else if (!candidateMap.has(d.id)) candidateMap.set(d.id, cid);
+        });
+        usersSnap?.docs.forEach((d) => {
+          if (d.data().isAdmin === true) adminUids.add(d.id);
+          else if (!candidateMap.has(d.id)) candidateMap.set(d.id, cid);
+        });
+      }
+
+      const targets = Array.from(candidateMap.entries()).filter(([id]) => !adminUids.has(id));
+      if (targets.length === 0) {
+        return { ok: true, deleted: 0, message: 'No non-admin accounts found to remove.' };
+      }
+
+      let deletedCount = 0;
+      // Delete per account in small concurrent chunks so one edge-case doc never aborts the rest
+      for (let i = 0; i < targets.length; i += 10) {
+        const chunk = targets.slice(i, i + 10);
+        const results = await Promise.allSettled(
+          chunk.map(async ([targetUid, targetClassId]) => {
+            const batch = writeBatch(db);
+            batch.delete(doc(db, 'classes', targetClassId, 'members', targetUid));
+            batch.delete(doc(db, 'users', targetUid));
+            batch.delete(doc(db, 'userPrivate', targetUid));
+            await batch.commit();
+          })
+        );
+        for (const r of results) {
+          if (r.status === 'fulfilled') deletedCount += 1;
+        }
+      }
+
+      return {
+        ok: true,
+        deleted: deletedCount,
+        message: `Removed ${deletedCount} non-admin account${deletedCount === 1 ? '' : 's'} from MEHTAMEDIA.`,
+      };
+    } catch (err) {
+      const info = handleFirestoreError(err, OperationType.DELETE, 'users', true);
+      return { ok: false, deleted: 0, message: info.error || 'Could not remove all accounts.' };
+    }
+  }, [profile, isAdmin]);
 
   const toggleBlockUser = useCallback(
     async (targetUid: string): Promise<boolean> => {
@@ -1314,7 +1450,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const dow = d.getDay();
       const isMajorFest =
         (m === 12 && day >= 20) ||
-        (m === 1 && day <= 5) ||
+        (m === 1 && day <= 7) ||
         (m === 3 && day >= 10 && day <= 26) ||
         (m === 8 && day >= 12 && day <= 17) ||
         (m === 10 && day >= 18) ||
@@ -1358,14 +1494,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const equipCosmetic = useCallback(
-    async (slot: 'frame' | 'badge' | 'entry', itemId: string): Promise<boolean> => {
+    async (slot: 'frame' | 'badge' | 'entry' | 'mork', itemId: string): Promise<boolean> => {
       if (!auth.currentUser || !profile) return false;
       const currentUid = auth.currentUser.uid;
+      const normalizedMorkShopId = itemId.startsWith('mork-') ? itemId : `mork-${itemId}`;
+      const normalizedMorkShort = itemId.replace(/^mork-/, '');
       if (slot === 'frame' && !VALID_FRAME_IDS.has(itemId)) return false;
       if (slot === 'badge' && !VALID_BADGE_IDS.has(itemId)) return false;
       if (slot === 'entry' && !VALID_ENTRY_IDS.has(itemId)) return false;
+      if (slot === 'mork' && !VALID_MORK_IDS.has(normalizedMorkShopId)) return false;
+
       if (itemId === 'developer') {
         return false;
+      } else if (slot === 'mork') {
+        const owned = privateData?.unlockedItems ?? [];
+        if (
+          normalizedMorkShort !== 'neko' &&
+          !isAdmin &&
+          !owned.includes(normalizedMorkShopId) &&
+          profile.equippedMork !== normalizedMorkShort
+        ) {
+          return false;
+        }
       } else if (itemId !== 'none') {
         const owned = privateData?.unlockedItems ?? [];
         const currentEquipped =
@@ -1374,17 +1524,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             : slot === 'badge'
               ? profile.equippedBadge
               : profile.equippedEntry;
-        if (!owned.includes(itemId) && currentEquipped !== itemId) return false;
+        if (!isAdmin && !owned.includes(itemId) && currentEquipped !== itemId) return false;
       }
       const field =
         slot === 'frame'
           ? 'equippedFrame'
           : slot === 'badge'
             ? 'equippedBadge'
-            : 'equippedEntry';
+            : slot === 'mork'
+              ? 'equippedMork'
+              : 'equippedEntry';
+      const storedValue = slot === 'mork' ? normalizedMorkShort : itemId;
       try {
         await updateDoc(doc(db, 'users', currentUid), {
-          [field]: itemId,
+          [field]: storedValue,
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
@@ -1393,14 +1546,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       if (profile.classId) {
         updateDoc(doc(db, 'classes', profile.classId, 'members', currentUid), {
-          [field]: itemId,
+          [field]: storedValue,
         }).catch((err) => {
           handleFirestoreError(err, OperationType.UPDATE, `classes/${profile.classId}/members/${currentUid}`, true);
         });
       }
       return true;
     },
-    [profile, privateData?.unlockedItems]
+    [profile, privateData?.unlockedItems, isAdmin]
   );
 
   const purchaseShopItem = useCallback(
@@ -1437,26 +1590,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const memberSync: Record<string, unknown> = {};
 
       if (item.category === 'frame') {
-        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-200);
+        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-900);
         userUpdates.equippedFrame = item.id;
         memberSync.equippedFrame = item.id;
       } else if (item.category === 'badge') {
-        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-200);
+        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-900);
         userUpdates.equippedBadge = item.id;
         memberSync.equippedBadge = item.id;
       } else if (item.category === 'entry') {
-        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-200);
+        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-900);
         userUpdates.equippedEntry = item.id;
         memberSync.equippedEntry = item.id;
         successMessage = `${item.name} entry animation unlocked & equipped!`;
       } else if (item.category === 'banner') {
-        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-200);
+        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-900);
         userUpdates.bannerId = item.id;
         memberSync.bannerId = item.id;
         successMessage = `${item.name} banner unlocked & applied!`;
       } else if (item.category === 'soundpack') {
-        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-200);
+        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-900);
         successMessage = `${item.name} unlocked & activated!`;
+      } else if (item.category === 'mork') {
+        const morkSlug = item.id.replace(/^mork-/, '');
+        privUpdates.unlockedItems = Array.from(new Set([...owned, item.id])).slice(-900);
+        userUpdates.equippedMork = morkSlug;
+        memberSync.equippedMork = morkSlug;
+        successMessage = `${item.name} unlocked & equipped as your 3D Mork AI!`;
       } else if (item.category === 'powerup' && item.effect) {
         const curHints = Math.max(0, privateData.quizHints ?? 0);
         const curFreezes = Math.max(0, privateData.streakFreezes ?? 0);
@@ -1579,6 +1738,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         unbanMember,
         donateCoinsToMember,
         setMemberAdmin,
+        deleteMemberAccount,
+        purgeNonAdminAccounts,
         banEmailAddress,
         unbanEmailAddress,
         toggleBlockUser,

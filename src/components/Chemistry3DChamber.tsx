@@ -242,10 +242,11 @@ export function Chemistry3DChamber({
       new THREE.MeshPhysicalMaterial({
         color: 0xe0f2fe,
         transparent: true,
-        opacity: 0.32,
-        roughness: 0.06,
-        metalness: 0.08,
-        transmission: 0.25,
+        opacity: 0.28,
+        roughness: 0.08,
+        metalness: 0.1,
+        clearcoat: 0.7,
+        depthWrite: false,
         side: THREE.DoubleSide,
       })
     );
@@ -364,6 +365,11 @@ export function Chemistry3DChamber({
 
     const animate = () => {
       if (disposed) return;
+      if (document.hidden) {
+        lastTime = performance.now();
+        handle.scheduleNext(animate);
+        return;
+      }
       const now = performance.now();
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;

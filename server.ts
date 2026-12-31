@@ -2,8 +2,10 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import express from 'express';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI } from '@google/genai';
 import {
   generateFreeFlashcards,
@@ -194,12 +196,6 @@ async function createInteractionWithFallback(
 const PERSONA_PROMPTS: Record<string, string> = {
   chill:
     'Talk just like a warm, genuine, down-to-earth human friend hanging out together. Use natural contractions ("I\'m", "you\'ve", "let\'s", "honestly"), light real humor, varied sentence lengths, and real empathy. React to how they feel before jumping to answers. Never sound like a textbook or customer-service bot.',
-  executive:
-    'Communicate like a calm, razor-sharp senior advisor and strategist. Lead with the crisp bottom line, organize complex ideas into clean high-signal sections or concise bullets, weigh real tradeoffs objectively, and end with concrete next steps.',
-  researcher:
-    'Think and write like an elite, crystal-clear research analyst. Separate verified facts from assumptions, highlight key evidence and nuance, compare perspectives fairly, and synthesize deep insights into readable takeaways.',
-  architect:
-    'Work like a principal systems & software architect. Break down architecture cleanly, call out edge cases, security, performance, and maintainability, and provide production-quality structured solutions.',
   creative:
     'Act as an award-winning creative director and writer. Offer fresh, original angles, vivid imagery, punchy phrasing, and polished drafts that feel unmistakably crafted by a talented human.',
   bestie:
@@ -474,7 +470,7 @@ async function startServer() {
             ? `Respond naturally in ${safeLang} using authentic native ${safeLang} script and warm conversational phrasing (keep code/math/scientific symbols clear).`
             : 'Respond in natural English unless asked to translate.',
         isProMax && safeMode !== 'voice'
-          ? 'PRO DEEP THINK: Double-check every calculation, fact, date, edge case, and logical step before replying. Deliver executive-grade clarity while staying warm and unmistakably human—structured insight, one subtle pitfall to avoid, a sharp analogy, and a practical next move.'
+          ? 'PRO DEEP THINK: Double-check every calculation, fact, date, edge case, and logical step before replying. Deliver crystal-clear precision while staying warm and unmistakably human—structured insight, one subtle pitfall to avoid, a sharp analogy, and a practical next move.'
           : lengthGuide,
         'Quality standard: Answer with depth, precision, and polish—never fluff, filler, or generic boilerplate. In casual chat, stay natural and relaxed with contractions and genuine warmth; in technical, academic, or strategic questions, structure cleanly for effortless scanning.',
         safeMode === 'voice'
@@ -562,20 +558,25 @@ async function startServer() {
         return;
       }
 
+      const effectiveModels =
+        safeMode === 'voice'
+          ? ['gemini-3.5-flash-lite', ...FAST_MODELS.filter((m) => m !== 'gemini-3.5-flash-lite')]
+          : models;
+
       if (!wantsStream) {
         try {
           const interaction = (await createInteractionWithFallback(
             ai,
-            models,
+            effectiveModels,
             (model, { useTools, useThinking }) => ({
               model,
               input,
               system_instruction: systemInstruction,
-              ...(useThinking ? { generation_config: { thinking_level: safeThinking } } : {}),
-              ...(useTools ? { tools: [{ type: 'google_search' as const }] } : {}),
+              ...(safeMode !== 'voice' && useThinking ? { generation_config: { thinking_level: safeThinking } } : {}),
+              ...(safeMode !== 'voice' && useTools ? { tools: [{ type: 'google_search' as const }] } : {}),
               store: false,
             }),
-            Boolean(useSearch)
+            safeMode !== 'voice' && Boolean(useSearch)
           )) as {
             steps?: Array<{
               type?: string;
@@ -1147,12 +1148,11 @@ async function startServer() {
         const interaction = await createInteractionWithFallback(
           ai,
           FAST_MODELS,
-          (model, { useThinking }) => ({
+          (model) => ({
             model,
-            input: `Create a gorgeous, rich, original SVG illustration for: "${safePrompt}".\nVisual style: ${safeStyle}.\nCanvas viewBox: "0 0 ${dims.w} ${dims.h}" width="${dims.w}" height="${dims.h}".\nInclude layered linear/radial gradients, thoughtful foreground/background depth, harmonious colors, crisp vector shapes (paths, circles, polygons, curves), subtle lighting glow, and a clean minimal composition. Do NOT include any scripts, event handlers, external URLs, foreignObject, or embedded images. Output ONLY the raw <svg>...</svg> markup with no markdown fences and no commentary.`,
+            input: `Create a rich, original SVG illustration for: "${safePrompt}".\nVisual style: ${safeStyle}.\nCanvas viewBox: "0 0 ${dims.w} ${dims.h}" width="${dims.w}" height="${dims.h}".\nInclude layered linear/radial gradients, foreground/background depth, harmonious colors, crisp vector shapes (paths, circles, polygons, curves), and subtle glow. Do NOT include scripts, event handlers, external URLs, foreignObject, or embedded images. Output ONLY the raw <svg>...</svg> markup with no markdown fences.`,
             system_instruction:
-              'You are a talented digital vector illustrator. Produce clean, striking, self-contained SVG artwork using only standard safe SVG primitives, gradients, and shapes.',
-            ...(useThinking ? { generation_config: { thinking_level: 'low' as const } } : {}),
+              'You are a fast digital vector illustrator. Output clean, self-contained SVG markup using safe vector primitives and gradients.',
             store: false,
           })
         );
@@ -1213,12 +1213,11 @@ async function startServer() {
         const interaction = await createInteractionWithFallback(
           ai,
           FAST_MODELS,
-          (model, { useThinking }) => ({
+          (model) => ({
             model,
-            input: `Direct a vivid, friendly 5-scene animated short video storyboard for: "${safePrompt}". Visual mood: ${safeStyle}.\nEach scene needs:\n- title (punchy, <= 5 words)\n- caption (short on-screen line, <= 14 words)\n- narration (warm human spoken voiceover line, <= 20 words)\n- emoji (1 fitting emoji)\n- visualMotif (one of: orbs, waves, stars, grid, rays)\n- bgStart (6-digit hex color like #1e1b4b)\n- bgEnd (6-digit hex color like #0d9488)\n- accent (vibrant 6-digit hex color like #fbbf24)\n- durationSec (integer 3 or 4)\nReturn JSON matching the schema.`,
+            input: `Direct a crisp 4-scene animated short video storyboard for: "${safePrompt}". Visual mood: ${safeStyle}.\nEach scene needs:\n- title (<= 5 words)\n- caption (<= 12 words)\n- narration (<= 16 words)\n- emoji (1 emoji)\n- visualMotif (one of: orbs, waves, stars, grid, rays)\n- bgStart (hex color e.g. #1e1b4b)\n- bgEnd (hex color e.g. #0d9488)\n- accent (hex color e.g. #fbbf24)\n- durationSec (integer 2)\nReturn JSON matching the schema.`,
             system_instruction:
-              'You are a creative short-video director. Craft cohesive, upbeat, emotionally engaging 5-scene storyboards with harmonious color gradients.',
-            ...(useThinking ? { generation_config: { thinking_level: 'low' as const } } : {}),
+              'You are a fast short-video director. Craft 4 engaging, cohesive scenes with harmonious gradients.',
             response_format: {
               type: 'text' as const,
               mime_type: 'application/json' as const,
@@ -1264,7 +1263,7 @@ async function startServer() {
 
         const parsed = (extractJsonFromText(extractTextFromInteraction(interaction)) ?? {}) as Record<string, unknown>;
         const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
-        const scenes = rawScenes.slice(0, 5).map((item: unknown, i: number) => {
+        const scenes = rawScenes.slice(0, 4).map((item: unknown, i: number) => {
           const s = (item ?? {}) as Record<string, unknown>;
           const motif = String(s.visualMotif ?? 'orbs');
           return {
@@ -1277,7 +1276,7 @@ async function startServer() {
             bgStart: sanitizeColorHex(s.bgStart, '#1e1b4b'),
             bgEnd: sanitizeColorHex(s.bgEnd, '#0d9488'),
             accent: sanitizeColorHex(s.accent, '#fbbf24'),
-            durationSec: Math.max(2, Math.min(5, Number(s.durationSec) || 3)),
+            durationSec: Math.max(2, Math.min(3, Number(s.durationSec) || 2)),
           };
         });
 
@@ -1773,7 +1772,231 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = http.createServer(app);
+  const raceWss = new WebSocketServer({ noServer: true });
+
+  interface RacePlayerState {
+    uid: string;
+    name: string;
+    carColor: string;
+    ready: boolean;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    speed: number;
+    lap: number;
+    progress: number;
+    finishedAtMs: number;
+    nitro: boolean;
+    ws: WebSocket;
+  }
+
+  interface RaceRoom {
+    id: string;
+    status: 'lobby' | 'countdown' | 'racing' | 'finished';
+    countdownEndMs: number;
+    laps: number;
+    players: Map<string, RacePlayerState>;
+  }
+
+  const raceRooms = new Map<string, RaceRoom>();
+
+  const serializeRoom = (room: RaceRoom) => ({
+    type: 'room_state',
+    roomId: room.id,
+    status: room.status,
+    countdownEndMs: room.countdownEndMs,
+    laps: room.laps,
+    players: Array.from(room.players.values()).map((p) => ({
+      uid: p.uid,
+      name: p.name,
+      carColor: p.carColor,
+      ready: p.ready,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      yaw: p.yaw,
+      speed: p.speed,
+      lap: p.lap,
+      progress: p.progress,
+      finishedAtMs: p.finishedAtMs,
+      nitro: p.nitro,
+    })),
+  });
+
+  const broadcastToRoom = (room: RaceRoom, payload: unknown, exceptUid?: string) => {
+    const raw = JSON.stringify(payload);
+    for (const p of room.players.values()) {
+      if (exceptUid && p.uid === exceptUid) continue;
+      if (p.ws.readyState === WebSocket.OPEN) {
+        p.ws.send(raw);
+      }
+    }
+  };
+
+  raceWss.on('connection', (ws) => {
+    let joinedRoomId = '';
+    let joinedUid = '';
+
+    ws.on('message', (data) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(String(data)) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+
+      const type = String(msg.type || '');
+      if (type === 'join') {
+        const roomId = String(msg.roomId || 'race-public').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'race-public';
+        const uid = String(msg.uid || '').slice(0, 64);
+        if (!uid) return;
+        const name = String(msg.name || 'Racer').slice(0, 32);
+        const carColor = String(msg.carColor || '#ef4444').slice(0, 16);
+        const reqLaps = Math.max(1, Math.min(5, Math.round(Number(msg.laps) || 3)));
+
+        if (joinedRoomId && joinedRoomId !== roomId) {
+          const prev = raceRooms.get(joinedRoomId);
+          if (prev) {
+            prev.players.delete(joinedUid);
+            if (prev.players.size === 0) raceRooms.delete(joinedRoomId);
+            else broadcastToRoom(prev, serializeRoom(prev));
+          }
+        }
+
+        let room = raceRooms.get(roomId);
+        if (!room) {
+          room = {
+            id: roomId,
+            status: 'lobby',
+            countdownEndMs: 0,
+            laps: reqLaps,
+            players: new Map(),
+          };
+          raceRooms.set(roomId, room);
+        }
+
+        joinedRoomId = roomId;
+        joinedUid = uid;
+        room.players.set(uid, {
+          uid,
+          name,
+          carColor,
+          ready: true,
+          x: 0,
+          y: 0,
+          z: 0,
+          yaw: 0,
+          speed: 0,
+          lap: 1,
+          progress: 0,
+          finishedAtMs: 0,
+          nitro: false,
+          ws,
+        });
+
+        broadcastToRoom(room, serializeRoom(room));
+        return;
+      }
+
+      const room = raceRooms.get(joinedRoomId);
+      if (!room || !joinedUid) return;
+      const player = room.players.get(joinedUid);
+      if (!player) return;
+
+      if (type === 'toggle_ready') {
+        player.ready = Boolean(msg.ready);
+        if (typeof msg.carColor === 'string') player.carColor = msg.carColor.slice(0, 16);
+        broadcastToRoom(room, serializeRoom(room));
+      } else if (type === 'start_race') {
+        const reqLaps = Math.max(1, Math.min(5, Math.round(Number(msg.laps) || room.laps)));
+        room.laps = reqLaps;
+        room.status = 'countdown';
+        room.countdownEndMs = Date.now() + 3300;
+        for (const p of room.players.values()) {
+          p.lap = 1;
+          p.progress = 0;
+          p.finishedAtMs = 0;
+          p.speed = 0;
+        }
+        broadcastToRoom(room, serializeRoom(room));
+        setTimeout(() => {
+          const cur = raceRooms.get(room.id);
+          if (cur && cur.status === 'countdown') {
+            cur.status = 'racing';
+            broadcastToRoom(cur, serializeRoom(cur));
+          }
+        }, 3350);
+      } else if (type === 'reset_lobby') {
+        room.status = 'lobby';
+        room.countdownEndMs = 0;
+        for (const p of room.players.values()) {
+          p.lap = 1;
+          p.progress = 0;
+          p.finishedAtMs = 0;
+          p.speed = 0;
+        }
+        broadcastToRoom(room, serializeRoom(room));
+      } else if (type === 'telemetry') {
+        player.x = Number(msg.x) || 0;
+        player.y = Number(msg.y) || 0;
+        player.z = Number(msg.z) || 0;
+        player.yaw = Number(msg.yaw) || 0;
+        player.speed = Number(msg.speed) || 0;
+        player.lap = Math.max(1, Math.round(Number(msg.lap) || 1));
+        player.progress = Number(msg.progress) || 0;
+        player.nitro = Boolean(msg.nitro);
+        if (Number(msg.finishedAtMs) > 0 && player.finishedAtMs === 0) {
+          player.finishedAtMs = Number(msg.finishedAtMs);
+        }
+        broadcastToRoom(
+          room,
+          {
+            type: 'player_telemetry',
+            uid: player.uid,
+            name: player.name,
+            carColor: player.carColor,
+            x: player.x,
+            y: player.y,
+            z: player.z,
+            yaw: player.yaw,
+            speed: player.speed,
+            lap: player.lap,
+            progress: player.progress,
+            finishedAtMs: player.finishedAtMs,
+            nitro: player.nitro,
+          },
+          player.uid
+        );
+      }
+    });
+
+    ws.on('close', () => {
+      if (!joinedRoomId || !joinedUid) return;
+      const room = raceRooms.get(joinedRoomId);
+      if (!room) return;
+      room.players.delete(joinedUid);
+      if (room.players.size === 0) {
+        raceRooms.delete(joinedRoomId);
+      } else {
+        broadcastToRoom(room, serializeRoom(room));
+      }
+    });
+  });
+
+  server.on('upgrade', (req, socket, head) => {
+    const urlPath = (req.url || '').split('?')[0];
+    if (urlPath === '/ws/race') {
+      raceWss.handleUpgrade(req, socket, head, (ws) => {
+        raceWss.emit('connection', ws, req);
+      });
+    } else if (urlPath.startsWith('/ws/')) {
+      socket.destroy();
+    }
+  });
+
+  server.listen(PORT, '0.0.0.0', () => {
     console.log(`MADSSAPP server listening on port ${PORT}`);
   });
 }

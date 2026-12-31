@@ -186,13 +186,26 @@ export function Classic100Engines({ gameId, onFinish, onExit }: Classic100Engine
 // ------------------------------------------------------------------
 // 1. CHESS
 // ------------------------------------------------------------------
+const CHESS_OPPONENTS = [
+  { id: 'magnus', name: 'Magnus Carlsen', elo: 2850, title: 'GM', desc: 'World Champion. Flawless calculation.' },
+  { id: 'gukesh', name: 'D. Gukesh', elo: 2780, title: 'GM', desc: 'Challenger. Razor-sharp positional control.' },
+  { id: 'gotham', name: 'GothamChess (Levy)', elo: 2400, title: 'IM', desc: 'Aggressive attacking tactics.' },
+  { id: 'inter', name: 'Intermediate Bot', elo: 1600, title: 'BOT', desc: 'Solid club player. Punishes blunders.' },
+  { id: 'casual', name: 'Casual Bot', elo: 1200, title: 'BOT', desc: 'Friendly match with occasional mistakes.' },
+  { id: 'rookie', name: 'Rookie Bot', elo: 800, title: 'BOT', desc: 'Beginner bot. Great for practicing.' },
+  { id: 'friend', name: '1v1 with Friend', elo: 0, title: '2P', desc: 'Local pass & play multiplayer.' },
+];
+
 function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolean) => void }) {
+  const [opponent, setOpponent] = useState(CHESS_OPPONENTS[0]);
   const [board, setBoard] = useState<ChessPiece[][]>(initialChessBoard);
   const [whiteTurn, setWhiteTurn] = useState(true);
   const [selected, setSelected] = useState<[number, number] | null>(null);
   const [status, setStatus] = useState('White to move — tap a piece');
   const [captures, setCaptures] = useState(0);
   const [done, setDone] = useState(false);
+
+  const isFriendMode = opponent.id === 'friend';
 
   const legalMoves = useMemo(() => getLegalChessMoves(board, whiteTurn), [board, whiteTurn]);
   const selectedTargets = useMemo(() => {
@@ -205,14 +218,18 @@ function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolea
   }, [legalMoves, selected]);
 
   useEffect(() => {
-    if (whiteTurn || done) return;
+    if (isFriendMode || whiteTurn || done) return;
     const t = window.setTimeout(() => {
-      const mv = pickBestChessMove(board, false);
+      let mv = pickBestChessMove(board, false);
+      if (mv && opponent.elo <= 1000 && Math.random() < 0.35 && legalMoves.length > 1) {
+        const randIdx = Math.floor(Math.random() * legalMoves.length);
+        mv = legalMoves[randIdx];
+      }
       if (!mv) {
         setDone(true);
-        setStatus('Checkmate / Stalemate — You win!');
+        setStatus('Checkmate / Stalemate — White wins!');
         playVictory();
-        onFinish(140 + captures * 20, true);
+        onFinish(160 + captures * 25, true);
         return;
       }
       const { next, captured } = applyChessMove(board, mv);
@@ -220,19 +237,19 @@ function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolea
       setBoard(next);
       if (captured === 'K') {
         setDone(true);
-        setStatus('Bot captured your King!');
+        setStatus(`${opponent.name} captured your King!`);
         playGameOver();
         onFinish(45 + captures * 10, false);
         return;
       }
       setWhiteTurn(true);
-      setStatus(captured ? `Bot took ${CHESS_GLYPHS[captured]} — your turn` : 'Your turn (White)');
-    }, 480);
+      setStatus(captured ? `${opponent.name} took ${CHESS_GLYPHS[captured]} — your turn` : 'Your turn (White)');
+    }, 520);
     return () => window.clearTimeout(t);
-  }, [whiteTurn, done, board, captures, onFinish]);
+  }, [whiteTurn, done, board, captures, onFinish, isFriendMode, opponent, legalMoves]);
 
   const handleCellTap = (r: number, c: number) => {
-    if (!whiteTurn || done) return;
+    if (done) return;
     const piece = board[r][c];
     if (selected) {
       const mv = legalMoves.find(
@@ -245,19 +262,27 @@ function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolea
         setSelected(null);
         const nextCaps = captured ? captures + 1 : captures;
         setCaptures(nextCaps);
-        if (captured === 'k') {
+
+        if (captured === 'k' || captured === 'K') {
           setDone(true);
-          setStatus('Checkmate Victory!');
+          const won = isFriendMode ? whiteTurn : captured === 'k';
+          setStatus(won ? 'Checkmate Victory!' : 'Black Wins!');
           playVictory();
-          onFinish(180 + nextCaps * 20, true);
+          onFinish(200 + nextCaps * 25, won);
           return;
         }
-        setWhiteTurn(false);
-        setStatus('Bot thinking…');
+
+        if (isFriendMode) {
+          setWhiteTurn((w) => !w);
+          setStatus(!whiteTurn ? 'White to move' : 'Black to move');
+        } else {
+          setWhiteTurn(false);
+          setStatus(`${opponent.name} thinking…`);
+        }
         return;
       }
     }
-    if (piece && isWhitePiece(piece)) {
+    if (piece && (isFriendMode ? (whiteTurn ? isWhitePiece(piece) : !isWhitePiece(piece)) : isWhitePiece(piece))) {
       playTap();
       setSelected([r, c]);
     } else {
@@ -265,22 +290,47 @@ function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolea
     }
   };
 
-  const reset = () => {
+  const reset = (nextOpp = opponent) => {
     playTap();
     setBoard(initialChessBoard());
     setWhiteTurn(true);
     setSelected(null);
     setCaptures(0);
     setDone(false);
-    setStatus('White to move — tap a piece');
+    setStatus(nextOpp.id === 'friend' ? 'White to move (1v1 Friend)' : `Playing vs ${nextOpp.name} (${nextOpp.elo} Elo) — Your move`);
   };
 
   return (
     <div className="space-y-3 text-center">
+      {/* Opponent Selector */}
+      <div className="flex flex-wrap items-center justify-center gap-1.5 pb-1">
+        {CHESS_OPPONENTS.map((opp) => {
+          const active = opponent.id === opp.id;
+          return (
+            <button
+              key={opp.id}
+              type="button"
+              onClick={() => {
+                setOpponent(opp);
+                reset(opp);
+              }}
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all ${
+                active
+                  ? 'bg-amber-400 text-slate-950 shadow-sm font-extrabold ring-2 ring-amber-400/50'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+              }`}
+            >
+              {opp.name} {opp.elo > 0 ? `(${opp.elo})` : ''}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="flex items-center justify-between text-xs font-bold px-1">
         <span className="text-indigo-600 dark:text-cyan-300">{status}</span>
         <span>Captures: {captures}</span>
       </div>
+
       <div className="max-w-[360px] mx-auto grid grid-cols-8 rounded-xl overflow-hidden border-2 border-slate-700 shadow-md">
         {board.map((row, r) =>
           row.map((cell, c) => {
@@ -316,7 +366,8 @@ function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolea
           })
         )}
       </div>
-      <button type="button" onClick={reset} className="min-h-[40px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold inline-flex items-center gap-1.5">
+
+      <button type="button" onClick={() => reset()} className="min-h-[40px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold inline-flex items-center gap-1.5">
         <RotateCcw className="h-3.5 w-3.5" /> New Board
       </button>
     </div>

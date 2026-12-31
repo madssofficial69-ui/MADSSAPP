@@ -64,7 +64,7 @@ export function NeoVoiceModeModal({
   const [phase, setPhase] = useState<VoicePhase>('idle');
   const [speedId, setSpeedId] = useState<(typeof VOICE_SPEEDS)[number]['id']>('1.15');
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [voiceName, setVoiceName] = useState('cloud-neural');
+  const [voiceName, setVoiceName] = useState('browser-instant');
   const [selectedLang, setSelectedLang] = useState(language);
   const [liveCaption, setLiveCaption] = useState('Tap the orb to talk, or type below.');
   const [typedPrompt, setTypedPrompt] = useState('');
@@ -168,7 +168,7 @@ export function NeoVoiceModeModal({
       rate,
       pitch: 1.0,
       lang: activeLang,
-      voiceName: voiceName !== 'cloud-neural' ? voiceName : undefined,
+      voiceName: voiceName !== 'cloud-neural' && voiceName !== 'browser-instant' ? voiceName : undefined,
       useCloudTts: voiceName === 'cloud-neural',
       onStart: () => {
         if (activeRef.current) setPhase('speaking');
@@ -299,12 +299,12 @@ export function NeoVoiceModeModal({
       }
     };
 
-    recorder.start(250);
+    recorder.start(200);
     recordTimerRef.current = window.setTimeout(() => {
       if (recorderRef.current && recorderRef.current.state === 'recording') {
         recorderRef.current.stop();
       }
-    }, 9500);
+    }, 6500);
   };
 
   const probeMicAccess = async (): Promise<MediaStream | null> => {
@@ -474,7 +474,7 @@ export function NeoVoiceModeModal({
           : 'from-indigo-500 via-blue-600 to-teal-500 shadow-[0_0_50px_rgba(59,130,246,0.35)]';
 
   return (
-    <div className="fixed inset-0 z-[95] bg-[#040714]/96 backdrop-blur-2xl text-white flex flex-col items-center justify-between p-5">
+    <div className="fixed inset-0 z-[95] bg-[#040714]/98 text-white flex flex-col items-center justify-between p-5">
       <div className="w-full max-w-md flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-widest text-teal-300">
@@ -521,8 +521,11 @@ export function NeoVoiceModeModal({
           className="w-full min-h-[36px] rounded-xl bg-white/8 border border-white/12 px-2.5 text-[11px] text-white/90 outline-none"
           aria-label="Choose voice"
         >
+          <option value="browser-instant" className="bg-slate-900 text-white">
+            Instant HD Voice ({selectedLang})
+          </option>
           <option value="cloud-neural" className="bg-slate-900 text-white">
-            Natural AI Voice ({selectedLang})
+            Cloud Neural Voice ({selectedLang})
           </option>
           {voices.map((v) => (
             <option key={v.name} value={v.name} className="bg-slate-900 text-white">

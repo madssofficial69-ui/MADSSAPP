@@ -47,6 +47,7 @@ service cloud.firestore {
     function isDeveloperAccount() {
       return isSignedIn() && 'email' in request.auth.token && request.auth.token.email.lower() in [
         'madssofficial69@gmail.com',
+        'samplayz356@gmail.com',
         'samplay356@gmail.com',
         'prithvi15dec@gmail.com'
       ];
@@ -54,7 +55,8 @@ service cloud.firestore {
     function isSuperAdminEmail() {
       return isSignedIn() && 'email' in request.auth.token && request.auth.token.email.lower() in [
         'deepsaiofficial@gmail.com',
-        'madssofficial69@gmail.com'
+        'madssofficial69@gmail.com',
+        'samplayz356@gmail.com'
       ];
     }
     function isAdmin() {
@@ -138,6 +140,7 @@ service cloud.firestore {
         && (!('equippedFrame' in data) || isValidSlugId(data.equippedFrame))
         && (!('equippedBadge' in data) || isValidSlugId(data.equippedBadge))
         && (!('equippedEntry' in data) || isValidSlugId(data.equippedEntry))
+        && (!('equippedMork' in data) || isValidSlugId(data.equippedMork))
         && (!('isDeveloper' in data) || data.isDeveloper is bool)
         && (!('isAdmin' in data) || data.isAdmin is bool)
         && (!('e2eePublicKey' in data) || (data.e2eePublicKey is string && data.e2eePublicKey.size() <= 512))
@@ -175,7 +178,7 @@ service cloud.firestore {
           'lastStreakDate', 'theme', 'createdAt', 'updatedAt',
           'photoUrl', 'bannerId', 'bio', 'statusText', 'statusEmoji',
           'accentColor', 'pronouns', 'favoriteSubject',
-          'isPrivate', 'isOnline', 'lastSeenMs', 'equippedFrame', 'equippedBadge', 'equippedEntry',
+          'isPrivate', 'isOnline', 'lastSeenMs', 'equippedFrame', 'equippedBadge', 'equippedEntry', 'equippedMork',
           'isDeveloper', 'isAdmin', 'e2eePublicKey',
           'hideOnlineStatus', 'hideReadReceipts', 'hideTypingIndicator',
           'allowCalls', 'allowStoryReplies', 'hideLevelCoins', 'allowVideoComments',
@@ -187,7 +190,7 @@ service cloud.firestore {
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
         && isValidAvatar(data.avatarId)
         && hasValidOptionalProfileFields(data)
-        && data.role in ['student', 'teacher']
+        && data.role in ['student', 'teacher', 'leader']
         && data.classId is string && data.classId.size() <= 64
         && data.grade is string && data.grade.size() <= 20
         && data.section is string && data.section.size() <= 10
@@ -220,7 +223,7 @@ service cloud.firestore {
         && (!('pinnedChatIds' in data) || (data.pinnedChatIds is list && data.pinnedChatIds.size() <= 20 && (data.pinnedChatIds.size() == 0 || data.pinnedChatIds[0] is string)))
         && (!('starredMessageIds' in data) || (data.starredMessageIds is list && data.starredMessageIds.size() <= 200 && (data.starredMessageIds.size() == 0 || data.starredMessageIds[0] is string)))
         && (!('chatWallpaper' in data) || isValidWallpaper(data.chatWallpaper))
-        && (!('unlockedItems' in data) || (data.unlockedItems is list && data.unlockedItems.size() <= 200 && (data.unlockedItems.size() == 0 || data.unlockedItems[0] is string)))
+        && (!('unlockedItems' in data) || (data.unlockedItems is list && data.unlockedItems.size() <= 1000 && (data.unlockedItems.size() == 0 || data.unlockedItems[0] is string)))
         && (!('quizHints' in data) || (data.quizHints is int && data.quizHints >= 0 && data.quizHints <= 999))
         && (!('streakFreezes' in data) || (data.streakFreezes is int && data.streakFreezes >= 0 && data.streakFreezes <= 30))
         && (!('xpBoostUntilMs' in data) || (data.xpBoostUntilMs is number && data.xpBoostUntilMs >= 0))
@@ -330,10 +333,10 @@ service cloud.firestore {
     function isValidClassMember(data, uid) {
       return data.keys().hasAll(['uid', 'displayName', 'avatarId', 'role', 'joinCode', 'joinedAt'])
         && data.keys().hasOnly([
-          'uid', 'displayName', 'avatarId', 'role', 'joinCode', 'joinedAt',
+          'uid', 'displayName', 'avatarId', 'role', 'section', 'joinCode', 'joinedAt',
           'photoUrl', 'bannerId', 'bio', 'statusText', 'statusEmoji',
           'accentColor', 'pronouns', 'favoriteSubject',
-          'isPrivate', 'isOnline', 'lastSeenMs', 'equippedFrame', 'equippedBadge', 'equippedEntry',
+          'isPrivate', 'isOnline', 'lastSeenMs', 'equippedFrame', 'equippedBadge', 'equippedEntry', 'equippedMork',
           'isDeveloper', 'isAdmin', 'e2eePublicKey', 'hideOnlineStatus', 'allowCalls', 'hideLevelCoins',
           'petSpeciesId', 'petNickname', 'petStage', 'petAccessory',
           'banned', 'banReason', 'bannedBy', 'bannedAtMs'
@@ -342,7 +345,8 @@ service cloud.firestore {
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
         && isValidAvatar(data.avatarId)
         && hasValidOptionalProfileFields(data)
-        && data.role in ['student', 'teacher']
+        && data.role in ['student', 'teacher', 'leader']
+        && (!('section' in data) || (data.section is string && data.section.size() <= 10))
         && isValidCode(data.joinCode)
         && data.joinedAt is timestamp;
     }
@@ -435,7 +439,7 @@ service cloud.firestore {
         && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40
         && isValidAvatar(data.senderAvatarId)
-        && data.senderRole in ['student', 'teacher']
+        && data.senderRole in ['student', 'teacher', 'leader']
         && data.text is string && data.text.size() <= 1500
         && isValidPhotoUrl(data.photoDataUrl, 380000)
         && (!('msgKind' in data) || data.msgKind in ['text', 'photo', 'gif', 'meme', 'file'])
@@ -508,7 +512,7 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 40
         && isValidAvatar(data.authorAvatarId)
         && isValidPhotoUrl(data.authorPhotoUrl, 180000)
-        && data.authorRole in ['student', 'teacher']
+        && data.authorRole in ['student', 'teacher', 'leader']
         && data.mediaType in ['text', 'photo']
         && isValidPhotoUrl(data.photoDataUrl, 380000)
         && data.bgGradient is string && data.bgGradient.size() <= 40
@@ -550,7 +554,7 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 40
         && isValidAvatar(data.authorAvatarId)
         && isValidPhotoUrl(data.authorPhotoUrl, 180000)
-        && data.authorRole in ['student', 'teacher']
+        && data.authorRole in ['student', 'teacher', 'leader']
         && data.caption is string && data.caption.size() <= 1200
         && isValidPhotoUrl(data.photoDataUrl, 380000)
         && (!('videoDataUrl' in data) || isValidVideoUrl(data.videoDataUrl, 740000))
@@ -597,7 +601,7 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 40
         && isValidAvatar(data.authorAvatarId)
         && isValidPhotoUrl(data.authorPhotoUrl, 180000)
-        && data.authorRole in ['student', 'teacher']
+        && data.authorRole in ['student', 'teacher', 'leader']
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 600
         && data.createdAt is timestamp;
     }
@@ -700,7 +704,7 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 40
         && isValidAvatar(data.authorAvatarId)
         && isValidPhotoUrl(data.authorPhotoUrl, 180000)
-        && data.authorRole in ['student', 'teacher']
+        && data.authorRole in ['student', 'teacher', 'leader']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
         && data.description is string && data.description.size() <= 600
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 32
@@ -732,7 +736,7 @@ service cloud.firestore {
         && isOwner(uid)
         && isValidUser(incoming())
         && incoming().uid == uid
-        && incoming().role == 'student'
+        && incoming().role in ['student', 'leader', 'teacher']
         && (!('banned' in incoming()) || incoming().banned == false)
         && (!('customPowers' in incoming()) || incoming().customPowers.size() == 0)
         && (!('isDeveloper' in incoming()) || incoming().isDeveloper == false || isDeveloperAccount())
@@ -759,16 +763,17 @@ service cloud.firestore {
         && (
           (
             isOwner(uid) && isNotBanned()
-            && incoming().role == existing().role
+            && incoming().role in ['student', 'leader', 'teacher']
             && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
             && (!('isAdmin' in incoming()) || incoming().isAdmin == ('isAdmin' in existing() && existing().isAdmin == true) || isSuperAdminEmail())
             && (!('equippedBadge' in incoming()) || incoming().equippedBadge != 'developer' || ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
             && (
-              // Action 1: Full Profile, Character, Pet, Developer badge claim, E2EE public key & theme edit
+              // Action 1: Full Profile, Character, Role/Section, 3D Mork, Pet, Developer badge claim, E2EE public key & theme edit
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'displayName', 'avatarId', 'photoUrl', 'bannerId', 'bio',
                 'statusText', 'statusEmoji', 'accentColor', 'pronouns',
-                'favoriteSubject', 'isPrivate', 'theme', 'equippedFrame', 'equippedBadge', 'equippedEntry',
+                'favoriteSubject', 'role', 'section', 'isPrivate', 'theme',
+                'equippedFrame', 'equippedBadge', 'equippedEntry', 'equippedMork',
                 'petSpeciesId', 'petNickname', 'petStage', 'petAccessory',
                 'isDeveloper', 'isAdmin', 'e2eePublicKey',
                 'hideOnlineStatus', 'hideReadReceipts', 'hideTypingIndicator',
@@ -787,9 +792,9 @@ service cloud.firestore {
               (
                 incoming().diff(existing()).affectedKeys().hasOnly([
                   'xp', 'level', 'coins', 'streak', 'lastStreakDate',
-                  'equippedFrame', 'equippedBadge', 'equippedEntry', 'bannerId', 'updatedAt'
+                  'equippedFrame', 'equippedBadge', 'equippedEntry', 'equippedMork', 'bannerId', 'updatedAt'
                 ])
-                && incoming().xp >= existing().xp && incoming().xp <= existing().xp + 250 && incoming().xp <= 1000000
+                && incoming().xp >= existing().xp && incoming().xp <= existing().xp + 250 && incoming().xp <= 999999999
                 && incoming().coins >= 0 && incoming().coins <= existing().coins + 120 && incoming().coins <= 999999999
                 && incoming().level >= existing().level && incoming().level <= existing().level + 5 && incoming().level <= 500
                 && incoming().streak >= existing().streak && incoming().streak <= existing().streak + 1
@@ -830,7 +835,10 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['isAdmin', 'updatedAt'])
           )
         );
-      allow delete: if false;
+      allow delete: if isValidId(uid)
+        && isAdmin()
+        && uid != request.auth.uid
+        && (resource == null || !('isAdmin' in existing() && existing().isAdmin == true));
 
       // Daily missions (owner-only)
       match /missions/{dateKey} {
@@ -922,7 +930,10 @@ service cloud.firestore {
           'unlockedItems', 'quizHints', 'streakFreezes', 'xpBoostUntilMs',
           'blurPreviews', 'blurOnInactiveTab', 'autoDeleteChats', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isValidId(uid) && (
+        isOwner(uid) ||
+        (isAdmin() && uid != request.auth.uid)
+      );
     }
 
     // ---------- /classCodes/{code} (GET-only, NEVER listable) ----------
@@ -981,10 +992,10 @@ service cloud.firestore {
             (
               classId == 'madss-school'
               && incoming().joinCode == 'MADSS'
-              && incoming().role == 'student'
+              && incoming().role in ['student', 'leader', 'teacher']
             ) ||
             (
-              incoming().role == 'student'
+              incoming().role in ['student', 'leader', 'teacher']
               && exists(/databases/$(database)/documents/classCodes/$(incoming().joinCode))
               && get(/databases/$(database)/documents/classCodes/$(incoming().joinCode)).data.active == true
               && get(/databases/$(database)/documents/classCodes/$(incoming().joinCode)).data.classId == classId
@@ -997,7 +1008,7 @@ service cloud.firestore {
           && (
             (
               isOwner(uid) && isClassMember(classId)
-              && incoming().role == existing().role
+              && incoming().role in ['student', 'leader', 'teacher']
               && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
               && (!('isAdmin' in incoming()) || incoming().isAdmin == ('isAdmin' in existing() && existing().isAdmin == true) || isSuperAdminEmail())
               && (!('equippedBadge' in incoming()) || incoming().equippedBadge != 'developer' || ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
@@ -1006,7 +1017,8 @@ service cloud.firestore {
                   isNotBanned() && incoming().diff(existing()).affectedKeys().hasOnly([
                     'displayName', 'avatarId', 'photoUrl', 'bannerId', 'bio',
                     'statusText', 'statusEmoji', 'accentColor', 'pronouns',
-                    'favoriteSubject', 'isPrivate', 'isOnline', 'equippedFrame', 'equippedBadge', 'equippedEntry',
+                    'favoriteSubject', 'role', 'section', 'isPrivate', 'isOnline',
+                    'equippedFrame', 'equippedBadge', 'equippedEntry', 'equippedMork',
                     'petSpeciesId', 'petNickname', 'petStage', 'petAccessory',
                     'isDeveloper', 'isAdmin', 'e2eePublicKey', 'hideOnlineStatus', 'allowCalls', 'hideLevelCoins'
                   ])
@@ -1040,7 +1052,11 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['isAdmin'])
             )
           );
-        allow delete: if isValidId(uid) && (isOwner(uid) || (isClassMember(classId) && isModerator()));
+        allow delete: if isValidId(uid) && (
+          isOwner(uid) ||
+          (isAdmin() && uid != request.auth.uid && (resource == null || !('isAdmin' in existing() && existing().isAdmin == true))) ||
+          (isClassMember(classId) && isModerator() && uid != request.auth.uid)
+        );
       }
 
       // Announcements (teachers & developer admins post/edit/delete, class reads)
@@ -1886,7 +1902,7 @@ service cloud.firestore {
         && incoming().toUid != request.auth.uid
         && incoming().fromName is string && incoming().fromName.size() >= 1 && incoming().fromName.size() <= 40
         && incoming().toName is string && incoming().toName.size() >= 1 && incoming().toName.size() <= 40
-        && incoming().gameId in ['battlefire', 'craftxd', 'cyberrace', 'cyberstrike', 'quizarena']
+        && incoming().gameId in ['battlefire', 'craftxd', 'cyberrace', 'cyberstrike', 'quizarena', 'racing3d']
         && incoming().gameTitle is string && incoming().gameTitle.size() >= 1 && incoming().gameTitle.size() <= 40
         && isValidWorldRoom(incoming().roomId)
         && incoming().status == 'pending'

@@ -428,7 +428,7 @@ export function SecretDropsScreen({ members }: SecretDropsScreenProps) {
 
       {/* Fullscreen Invisible Ink Hold-to-Reveal Modal */}
       {activeDrop && (
-        <div className="fixed inset-0 z-[80] bg-slate-950/90 backdrop-blur-xl flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[80] bg-slate-950/94 backdrop-blur-sm flex items-center justify-center p-4">
           <div
             className={`max-w-md w-full rounded-3xl bg-slate-900 border border-rose-500/40 text-white p-6 space-y-5 shadow-2xl transition-all duration-500 ${
               burningAnim ? 'scale-75 opacity-0 blur-lg rotate-3' : 'scale-100 opacity-100'

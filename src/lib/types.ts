@@ -10,7 +10,8 @@ export type AvatarId =
   | 'royal-lotus'
   | 'mint-fox';
 
-export type UserRole = 'student' | 'teacher';
+export type UserRole = 'student' | 'teacher' | 'leader';
+export type SectionColorId = 'Blue' | 'Green' | 'Yellow' | 'Orange';
 export type ThemePreference = 'system' | 'light' | 'dark' | 'amoled';
 export type ChatType = 'dm' | 'group' | 'announcement';
 export type ReactionKey = 'thumbsUp' | 'heart' | 'laugh' | 'party' | 'fire' | 'clap';
@@ -62,6 +63,7 @@ export interface UserProfile {
   equippedFrame?: string;
   equippedBadge?: string;
   equippedEntry?: string;
+  equippedMork?: string;
   petSpeciesId?: string;
   petNickname?: string;
   petStage?: number;
@@ -159,6 +161,7 @@ export interface ClassMember {
   equippedFrame?: string;
   equippedBadge?: string;
   equippedEntry?: string;
+  equippedMork?: string;
   customPowers?: string[];
   petSpeciesId?: string;
   petNickname?: string;
@@ -172,6 +175,7 @@ export interface ClassMember {
   isAdmin?: boolean;
   e2eePublicKey?: string;
   role: UserRole;
+  section?: string;
   joinCode: string;
   joinedAt?: Timestamp | null;
 }
@@ -899,3 +903,63 @@ export async function compressAvatarToDataUrl(file: File): Promise<string> {
     URL.revokeObjectURL(objectUrl);
   }
 }
+
+export const SECTION_OPTIONS: {
+  id: SectionColorId;
+  label: string;
+  swatch: string;
+  badge: string;
+  chipClass: string;
+  hex: string;
+}[] = [
+  {
+    id: 'Blue',
+    label: 'Blue Section',
+    swatch: 'bg-blue-500',
+    badge: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-400/40',
+    chipClass: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-400/40',
+    hex: '#3b82f6',
+  },
+  {
+    id: 'Green',
+    label: 'Green Section',
+    swatch: 'bg-emerald-500',
+    badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-400/40',
+    chipClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-400/40',
+    hex: '#10b981',
+  },
+  {
+    id: 'Yellow',
+    label: 'Yellow Section',
+    swatch: 'bg-amber-400',
+    badge: 'bg-amber-400/20 text-amber-800 dark:text-amber-300 border-amber-400/50',
+    chipClass: 'bg-amber-400/20 text-amber-800 dark:text-amber-300 border-amber-400/50',
+    hex: '#f59e0b',
+  },
+  {
+    id: 'Orange',
+    label: 'Orange Section',
+    swatch: 'bg-orange-500',
+    badge: 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-400/40',
+    chipClass: 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-400/40',
+    hex: '#f97316',
+  },
+];
+
+export const ROLE_OPTIONS: { id: UserRole; label: string; badge: string; emoji: string }[] = [
+  { id: 'student', label: 'Student', badge: '🎒', emoji: '🎒' },
+  { id: 'leader', label: 'Class Leader', badge: '⭐', emoji: '⭐' },
+  { id: 'teacher', label: 'Teacher', badge: '🎓', emoji: '🎓' },
+];
+
+export function formatRoleLabel(role?: UserRole | string | null): string {
+  if (role === 'teacher') return 'Teacher';
+  if (role === 'leader') return 'Class Leader';
+  return 'Student';
+}
+
+export function getSectionOption(section?: string | null) {
+  const clean = (section ?? '').trim().toLowerCase();
+  return SECTION_OPTIONS.find((s) => s.id.toLowerCase() === clean) ?? SECTION_OPTIONS[0];
+}
+

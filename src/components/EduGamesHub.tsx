@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   Box,
   Brain,
+  CarFront,
   CheckCircle2,
   Crown,
   Eye,
@@ -68,6 +69,8 @@ const BUILTIN_EDU_TITLES: Record<string, string> = {
 };
 
 import { QuizArenaMP } from './QuizArenaMP';
+import { Racing3DGame } from './Racing3DGame';
+import { GameViewportShell } from './GameViewportShell';
 import { useGameInvites } from '../contexts/GameInviteContext';
 
 type GameWay = 'edu' | 'classic' | '2p' | 'mp';
@@ -286,6 +289,7 @@ export function EduGamesHub({
   const { openInviteModal } = useGameInvites();
   const [way, setWay] = useState<GameWay>('edu');
   const [activeMpGame, setActiveMpGame] = useState<'none' | 'quizarena'>('none');
+  const [racingMode, setRacingMode] = useState<'bots' | 'friends'>('bots');
   const [game, setGame] = useState<GameId>('menu');
   const [gameCategory, setGameCategory] = useState<'all' | GameCategory>('all');
   const [gameQuery, setGameQuery] = useState('');
@@ -955,6 +959,29 @@ export function EduGamesHub({
     }
   };
 
+  if (game === 'racing3d') {
+    return (
+      <GameViewportShell
+        title="Nitro Circuit 3D Racing"
+        accentColor="cyan"
+        autoLandscape={false}
+        onInvite={() => openInviteModal({ presetGameId: 'racing3d' })}
+        onExit={() => {
+          playTap();
+          setGame('menu');
+        }}
+      >
+        <Racing3DGame
+          initialMode={racingMode}
+          onExit={() => {
+            playTap();
+            setGame('menu');
+          }}
+        />
+      </GameViewportShell>
+    );
+  }
+
   // ---------- Menu View (30 Games!) ----------
   if (game === 'menu') {
     const baseGames: Array<{
@@ -1093,20 +1120,72 @@ export function EduGamesHub({
       </div>
     );
 
-    // ---- DEDICATED LIVE QUIZ MULTIPLAYER HUB (MAX 20 STUDENTS) ----
+    // ---- DEDICATED LIVE MULTIPLAYER HUB ----
     if (way === 'mp') {
       if (activeMpGame === 'quizarena') {
         return (
-          <QuizArenaMP
-            onInvitePlayers={(_id, room) => openInviteModal({ presetGameId: 'quizarena', presetRoomId: room })}
-            onClose={() => setActiveMpGame('none')}
-          />
+          <GameViewportShell
+            title="Live Quiz Arena (20P)"
+            accentColor="cyan"
+            scrollable
+            autoLandscape={false}
+            onInvite={() => openInviteModal({ presetGameId: 'quizarena' })}
+            onExit={() => setActiveMpGame('none')}
+          >
+            <QuizArenaMP
+              onInvitePlayers={(_id, room) => openInviteModal({ presetGameId: 'quizarena', presetRoomId: room })}
+              onClose={() => setActiveMpGame('none')}
+            />
+          </GameViewportShell>
         );
       }
 
       return (
         <div className="space-y-4">
           {renderWayBar()}
+
+          <div className="rounded-2xl bg-slate-900 border border-slate-800 p-5 text-white flex flex-wrap items-center justify-between gap-3 shadow-sm">
+            <div>
+              <h2 className="font-display text-xl sm:text-2xl font-bold flex items-center gap-2">
+                <span>🏎️</span> Nitro Circuit 3D · Same-Server Multiplayer
+              </h2>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Realistic 3D supercars, nitro boosts, AI rivals or race live with invited classmates on the same WebSocket server.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  playStartGame();
+                  setRacingMode('bots');
+                  setGame('racing3d');
+                }}
+                className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold cursor-pointer"
+              >
+                Race AI Bots
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playStartGame();
+                  setRacingMode('friends');
+                  setGame('racing3d');
+                }}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold cursor-pointer"
+              >
+                Race Friends (Server)
+              </button>
+              <button
+                type="button"
+                onClick={() => openInviteModal({ presetGameId: 'racing3d' })}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Invite Friend
+              </button>
+            </div>
+          </div>
+
           <div className="rounded-2xl bg-slate-900 border border-slate-800 p-5 text-white flex flex-wrap items-center justify-between gap-3 shadow-sm">
             <div>
               <h2 className="font-display text-xl sm:text-2xl font-bold flex items-center gap-2">
@@ -1161,30 +1240,37 @@ export function EduGamesHub({
       if (activeClassicId) {
         const classicTitle = CLASSIC_100_GAMES.find((c) => c.id === activeClassicId)?.title || activeClassicId;
         return (
-          <div className="space-y-3">
-            {renderWayBar()}
-            {rewardBanner && (
-              <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                {rewardBanner}
-              </div>
-            )}
-            <EduKnowledgeBar
-              titleOrCategory={classicTitle}
-              boostUnlocked={eduBoostActive}
-              onUnlockBoost={(xp) => {
-                setEduBoostActive(true);
-                void awardXpAndCoins(xp, 8).catch(() => {});
-              }}
-            />
-            <Classic100Engines
-              gameId={activeClassicId}
-              onFinish={(gameKey, title, score, xp, coins) => {
-                saveBest(gameKey, score);
-                void giveReward(xp, coins, title, `Score ${score}`);
-              }}
-              onExit={() => setActiveClassicId(null)}
-            />
-          </div>
+          <GameViewportShell
+            title={classicTitle}
+            accentColor="amber"
+            scrollable
+            autoLandscape={false}
+            onExit={() => setActiveClassicId(null)}
+          >
+            <div className="space-y-3 text-slate-900 dark:text-white">
+              {rewardBanner && (
+                <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  {rewardBanner}
+                </div>
+              )}
+              <EduKnowledgeBar
+                titleOrCategory={classicTitle}
+                boostUnlocked={eduBoostActive}
+                onUnlockBoost={(xp) => {
+                  setEduBoostActive(true);
+                  void awardXpAndCoins(xp, 8).catch(() => {});
+                }}
+              />
+              <Classic100Engines
+                gameId={activeClassicId}
+                onFinish={(gameKey, title, score, xp, coins) => {
+                  saveBest(gameKey, score);
+                  void giveReward(xp, coins, title, `Score ${score}`);
+                }}
+                onExit={() => setActiveClassicId(null)}
+              />
+            </div>
+          </GameViewportShell>
         );
       }
 
@@ -1353,31 +1439,38 @@ export function EduGamesHub({
       if (active2pGame) {
         const twoPTitle = TWO_PLAYER_100_GAMES.find((t) => t.id === active2pGame.id)?.title || active2pGame.id;
         return (
-          <div className="space-y-3">
-            {renderWayBar()}
-            {rewardBanner && (
-              <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                {rewardBanner}
-              </div>
-            )}
-            <EduKnowledgeBar
-              titleOrCategory={twoPTitle}
-              boostUnlocked={eduBoostActive}
-              onUnlockBoost={(xp) => {
-                setEduBoostActive(true);
-                void awardXpAndCoins(xp, 8).catch(() => {});
-              }}
-            />
-            <TwoPlayer100Engines
-              gameId={active2pGame.id}
-              initialMode={active2pGame.mode}
-              onFinish={(gameKey, title, score, xp, coins) => {
-                saveBest(gameKey, score);
-                void giveReward(xp, coins, title, `Score ${score}`);
-              }}
-              onExit={() => setActive2pGame(null)}
-            />
-          </div>
+          <GameViewportShell
+            title={twoPTitle}
+            accentColor="emerald"
+            scrollable
+            autoLandscape={false}
+            onExit={() => setActive2pGame(null)}
+          >
+            <div className="space-y-3 text-slate-900 dark:text-white">
+              {rewardBanner && (
+                <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  {rewardBanner}
+                </div>
+              )}
+              <EduKnowledgeBar
+                titleOrCategory={twoPTitle}
+                boostUnlocked={eduBoostActive}
+                onUnlockBoost={(xp) => {
+                  setEduBoostActive(true);
+                  void awardXpAndCoins(xp, 8).catch(() => {});
+                }}
+              />
+              <TwoPlayer100Engines
+                gameId={active2pGame.id}
+                initialMode={active2pGame.mode}
+                onFinish={(gameKey, title, score, xp, coins) => {
+                  saveBest(gameKey, score);
+                  void giveReward(xp, coins, title, `Score ${score}`);
+                }}
+                onExit={() => setActive2pGame(null)}
+              />
+            </div>
+          </GameViewportShell>
         );
       }
 
@@ -1538,6 +1631,52 @@ export function EduGamesHub({
     return (
       <div className="space-y-5">
         {renderWayBar()}
+
+        {/* Nitro Circuit 3D Racing Spotlight */}
+        <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-cyan-950 to-indigo-950 border border-cyan-500/30 p-4 sm:p-5 text-white shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="h-12 w-12 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 flex items-center justify-center shrink-0">
+              <CarFront className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-300">
+                  3D Supercar GP · Fullscreen · 9:16 &amp; 16:9
+                </span>
+              </div>
+              <h3 className="font-display text-lg font-extrabold truncate">
+                Nitro Circuit 3D Racing
+              </h3>
+              <p className="text-xs text-slate-300 truncate">
+                Race smart AI rivals or invite friends onto the same server in real time.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                playStartGame();
+                setRacingMode('bots');
+                setGame('racing3d');
+              }}
+              className="min-h-[40px] px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-extrabold"
+            >
+              Race AI Bots →
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playStartGame();
+                setRacingMode('friends');
+                setGame('racing3d');
+              }}
+              className="min-h-[40px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+            >
+              Race Friends
+            </button>
+          </div>
+        </div>
 
         {/* Daily Featured Educational Game */}
         {featuredGame && (
@@ -1726,87 +1865,120 @@ export function EduGamesHub({
   if (ARCADE_100_IDS.has(game)) {
     const arcadeMeta = ARCADE_100_META.find((m) => m.id === game);
     return (
-      <div className="space-y-3">
-        {rewardBanner && (
-          <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-            {rewardBanner}
-          </div>
-        )}
-        <GameBotCoachBanner gameId={game} mode="edu" title={arcadeMeta?.title} />
-        <EduKnowledgeBar
-          titleOrCategory={arcadeMeta?.title || game}
-          boostUnlocked={eduBoostActive}
-          onUnlockBoost={(xp) => {
-            setEduBoostActive(true);
-            void awardXpAndCoins(xp, 8).catch(() => {});
-          }}
-        />
-        <Arcade100Engines
-          gameId={game}
-          onFinish={(gameKey, title, score, xp, coins) => {
-            saveBest(gameKey, score);
-            void giveReward(xp, coins, title, `Score ${score}`);
-          }}
-          onExit={() => {
-            playTap();
-            setGame('menu');
-          }}
-        />
-      </div>
+      <GameViewportShell
+        title={arcadeMeta?.title || 'Arcade'}
+        accentColor="violet"
+        scrollable
+        autoLandscape={false}
+        onExit={() => {
+          playTap();
+          setGame('menu');
+        }}
+      >
+        <div className="space-y-3 text-slate-900 dark:text-white">
+          {rewardBanner && (
+            <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+              {rewardBanner}
+            </div>
+          )}
+          <GameBotCoachBanner gameId={game} mode="edu" title={arcadeMeta?.title} />
+          <EduKnowledgeBar
+            titleOrCategory={arcadeMeta?.title || game}
+            boostUnlocked={eduBoostActive}
+            onUnlockBoost={(xp) => {
+              setEduBoostActive(true);
+              void awardXpAndCoins(xp, 8).catch(() => {});
+            }}
+          />
+          <Arcade100Engines
+            gameId={game}
+            onFinish={(gameKey, title, score, xp, coins) => {
+              saveBest(gameKey, score);
+              void giveReward(xp, coins, title, `Score ${score}`);
+            }}
+            onExit={() => {
+              playTap();
+              setGame('menu');
+            }}
+          />
+        </div>
+      </GameViewportShell>
     );
   }
 
   if (EXTRA_GAME_IDS.has(game)) {
     const extraMeta = EXTRA_GAMES_META.find((m) => m.id === game);
     return (
-      <div className="space-y-3">
-        {rewardBanner && (
-          <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-            {rewardBanner}
-          </div>
-        )}
-        <GameBotCoachBanner gameId={game} mode="edu" title={extraMeta?.title} />
-        <EduKnowledgeBar
-          titleOrCategory={extraMeta?.title || game}
-          boostUnlocked={eduBoostActive}
-          onUnlockBoost={(xp) => {
-            setEduBoostActive(true);
-            void awardXpAndCoins(xp, 8).catch(() => {});
-          }}
-        />
-        <ExtraArcadeGames
-          gameId={game as ExtraGameId}
-          onFinish={(gameKey, title, score, xp, coins) => {
-            saveBest(gameKey, score);
-            void giveReward(xp, coins, title, `Score ${score}`);
-          }}
-          onExit={() => {
-            playTap();
-            setGame('menu');
-          }}
-        />
-      </div>
+      <GameViewportShell
+        title={extraMeta?.title || 'Mini-Game'}
+        accentColor="cyan"
+        scrollable
+        autoLandscape={false}
+        onExit={() => {
+          playTap();
+          setGame('menu');
+        }}
+      >
+        <div className="space-y-3 text-slate-900 dark:text-white">
+          {rewardBanner && (
+            <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+              {rewardBanner}
+            </div>
+          )}
+          <GameBotCoachBanner gameId={game} mode="edu" title={extraMeta?.title} />
+          <EduKnowledgeBar
+            titleOrCategory={extraMeta?.title || game}
+            boostUnlocked={eduBoostActive}
+            onUnlockBoost={(xp) => {
+              setEduBoostActive(true);
+              void awardXpAndCoins(xp, 8).catch(() => {});
+            }}
+          />
+          <ExtraArcadeGames
+            gameId={game as ExtraGameId}
+            onFinish={(gameKey, title, score, xp, coins) => {
+              saveBest(gameKey, score);
+              void giveReward(xp, coins, title, `Score ${score}`);
+            }}
+            onExit={() => {
+              playTap();
+              setGame('menu');
+            }}
+          />
+        </div>
+      </GameViewportShell>
     );
   }
 
   return (
-    <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 space-y-5">
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            playTap();
-            setMRunning(false);
-            setGame('menu');
-          }}
-          className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white"
-        >
-          ← All Games
-        </button>
-        {rewardBanner && (
-          <span className="text-xs font-bold text-teal-600 dark:text-teal-400">{rewardBanner}</span>
-        )}
-      </div>
+    <GameViewportShell
+      title={BUILTIN_EDU_TITLES[game] || 'Edu Game'}
+      accentColor="emerald"
+      scrollable
+      autoLandscape={false}
+      onExit={() => {
+        playTap();
+        setMRunning(false);
+        setGame('menu');
+      }}
+    >
+      <div className="rounded-3xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 space-y-5">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              setMRunning(false);
+              setGame('menu');
+            }}
+            className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white"
+          >
+            ← All Games
+          </button>
+          {rewardBanner && (
+            <span className="text-xs font-bold text-teal-600 dark:text-teal-400">{rewardBanner}</span>
+          )}
+        </div>
 
       <GameBotCoachBanner gameId={game} mode="edu" title={BUILTIN_EDU_TITLES[game]} />
       <EduKnowledgeBar
@@ -2222,6 +2394,7 @@ export function EduGamesHub({
           )}
         </div>
       )}
-    </div>
+      </div>
+    </GameViewportShell>
   );
 }

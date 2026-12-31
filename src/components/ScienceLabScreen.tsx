@@ -36,13 +36,38 @@ const GRADE_OPTIONS: Array<{ id: GradeBand; label: string; short: string; focus:
   { id: 'g11_12', label: 'Grades 11–12', short: 'G11–12', focus: 'Deep mechanisms & formulas' },
 ];
 
-function gradeText(
+function gradeValue<T>(
   grade: GradeBand,
-  copy: { simple: string; mid: string; advanced: string }
+  levels: { g1_3: T; g4_5: T; g6_8: T; g9_10: T; g11_12: T }
+): T {
+  return levels[grade];
+}
+
+function gradeExplain(
+  grade: GradeBand,
+  copy: {
+    g1_3?: string;
+    g4_5?: string;
+    g6_8?: string;
+    g9_10?: string;
+    g11_12?: string;
+    simple: string;
+    mid: string;
+    advanced: string;
+  }
 ): string {
-  if (grade === 'g1_3' || grade === 'g4_5') return copy.simple;
-  if (grade === 'g6_8') return copy.mid;
-  return copy.advanced;
+  switch (grade) {
+    case 'g1_3':
+      return copy.g1_3 ?? `🌟 Fun Discovery: ${copy.simple}`;
+    case 'g4_5':
+      return copy.g4_5 ?? `🔎 Cause & Effect: ${copy.simple} (${copy.mid.split('.')[0]}.)`;
+    case 'g6_8':
+      return copy.g6_8 ?? copy.mid;
+    case 'g9_10':
+      return copy.g9_10 ?? `${copy.mid} · Formula: ${copy.advanced}`;
+    case 'g11_12':
+      return copy.g11_12 ?? copy.advanced;
+  }
 }
 
 // =========================================================================
@@ -672,6 +697,10 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
     const animDuration = Math.min(2500, Math.max(900, flightTime * 380));
 
     const draw = (now: number) => {
+      if (document.hidden) {
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
       const progress = launchCount === 0 ? 1 : Math.min(1, (now - startTs) / animDuration);
       const tNow = progress * flightTime;
 
@@ -777,6 +806,10 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
     let rafId = 0;
 
     const render = (ts: number) => {
+      if (document.hidden) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
       const t = ts * 0.001;
       const theta = maxTheta * Math.cos(omega * t);
       const bobX = pivotX + Math.sin(theta) * pxLen;
@@ -850,6 +883,10 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
     let rafId = 0;
 
     const render = (ts: number) => {
+      if (document.hidden) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
       const phase = ts * 0.004 * freq;
       ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = '#0b1e49';
@@ -953,10 +990,12 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
               </div>
             </div>
             <p className="text-xs text-blue-100 bg-blue-950/60 border border-blue-400/20 rounded-xl px-3 py-2">
-              {gradeText(grade, {
-                simple: `Aim higher to fly taller! On the Moon, weak gravity lets the ball fly super far.`,
-                mid: `A 45° angle usually gives the longest distance on flat ground because speed splits evenly up and forward.`,
-                advanced: `Range R = (v²·sin2θ)/g · Max Height H = (v²·sin²θ)/(2g) · Time t = (2v·sinθ)/g.`,
+              {gradeValue(grade, {
+                g1_3: `🌟 Grades 1–3: Pull the aim up or down! Notice how the Moon lets the ball float super far (${range.toFixed(0)} m)!`,
+                g4_5: `🔎 Grades 4–5: Changing speed from ${speed} m/s or switching planet changes pull (gravity = ${planet.g} m/s²), changing distance.`,
+                g6_8: `📐 Grades 6–8: A 45° launch splits upward lift and forward push evenly on flat ground (flight: ${flightTime.toFixed(2)}s).`,
+                g9_10: `📊 Grades 9–10: vx = ${vx.toFixed(1)} m/s · vy = ${vy.toFixed(1)} m/s · Max height H = vy²/(2g) = ${maxHeight.toFixed(1)} m.`,
+                g11_12: `🎓 Grades 11–12: Kinematic vector model R = (v²·sin2θ)/g = ${range.toFixed(2)} m · H = (v²·sin²θ)/(2g) · t_total = (2v·sinθ)/g = ${flightTime.toFixed(2)} s.`,
               })}
             </p>
           </div>
@@ -1023,10 +1062,12 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
           <div className="lg:col-span-8 rounded-2xl border-2 border-blue-500/40 bg-[#0b1e49] p-3 space-y-2">
             <canvas ref={pendCanvasRef} width={640} height={260} className="w-full h-auto rounded-xl" />
             <p className="text-xs text-blue-100 bg-blue-950/60 border border-blue-400/20 rounded-xl px-3 py-2">
-              {gradeText(grade, {
-                simple: `A longer string swings slower — a shorter string swings faster!`,
-                mid: `At the bottom the ball moves fastest (kinetic energy). At the top it pauses (potential energy).`,
-                advanced: `Simple pendulum period T = 2π√(L/g) = ${pendPeriod.toFixed(2)} s (small-angle approximation).`,
+              {gradeValue(grade, {
+                g1_3: `🌟 Grades 1–3: A longer string swings slowly like a tall playground swing. A short string swings fast!`,
+                g4_5: `🔎 Grades 4–5: Watch the bottom bars — tallest height stores energy, lowest center trades height for top speed!`,
+                g6_8: `📐 Grades 6–8: Energy swaps between Gravitational Potential Energy (top) and Kinetic Energy (bottom). Gravity g=${planet.g}.`,
+                g9_10: `📊 Grades 9–10: Period T ≈ 2π√(L/g) = ${pendPeriod.toFixed(2)} s — notice start angle (${pendAngle}°) barely changes T!`,
+                g11_12: `🎓 Grades 11–12: Simple harmonic oscillator θ'' + (g/L)sinθ = 0; ω = √(g/L) = ${Math.sqrt(planet.g / pendLen).toFixed(2)} rad/s, T = ${pendPeriod.toFixed(3)} s.`,
               })}
             </p>
           </div>
@@ -1114,10 +1155,12 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
               </div>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              {gradeText(grade, {
-                simple: `More battery makes the bulb brighter! A bigger resistor slows electricity down.`,
-                mid: `Ohm's Law links Voltage (push), Resistance (slowdown), and Current (flow): I = V / R.`,
-                advanced: `Linear ohmic load: I = V/R, Joule dissipation P = V·I = I²R = V²/R.`,
+              {gradeValue(grade, {
+                g1_3: `🌟 Grades 1–3: Higher battery push (${voltage}V) makes the bulb glow brighter (${power.toFixed(0)}W)!`,
+                g4_5: `🔎 Grades 4–5: The resistor squeezes electricity down so the wire doesn't get too hot (${current.toFixed(1)}A flow).`,
+                g6_8: `📐 Grades 6–8: Ohm's Law links Voltage, Resistance & Current: I = V / R = ${current.toFixed(2)} A.`,
+                g9_10: `📊 Grades 9–10: Ohmic load delivers I = ${current.toFixed(2)} A and thermal/light power P = V·I = ${power.toFixed(1)} W.`,
+                g11_12: `🎓 Grades 11–12: Kirchhoff loop V − IR = 0 · Joule dissipation P = I²R = V²/R = ${power.toFixed(2)} W (${current >= 4 ? 'over-rated load!' : 'nominal regime'}).`,
               })}
             </p>
           </div>
@@ -1148,10 +1191,12 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
               <input type="range" min={10} max={78} value={amp} onChange={(e) => setAmp(Number(e.target.value))} className="w-full accent-amber-500" />
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              {gradeText(grade, {
-                simple: `Tall waves mean loud sounds! Fast squiggly waves mean high squeaky notes.`,
-                mid: `Frequency controls pitch (cycles/sec), while amplitude controls loudness and wave energy.`,
-                advanced: `y(x,t) = A·sin(kx − ωt), where ω = 2πf and acoustic intensity scales with A².`,
+              {gradeValue(grade, {
+                g1_3: `🌟 Grades 1–3: Tall waves mean LOUD sound! Fast tight squiggles mean high squeaky notes.`,
+                g4_5: `🔎 Grades 4–5: Pitch is at ${freq.toFixed(1)} waves/sec, and loudness wave height is ${amp} px.`,
+                g6_8: `📐 Grades 6–8: Frequency f = ${freq.toFixed(1)} Hz sets pitch; Amplitude A = ${amp} px sets volume and energy.`,
+                g9_10: `📊 Grades 9–10: Period T = 1/f = ${(1 / freq).toFixed(2)} s; 2nd harmonic oscillates at 2f = ${(freq * 2).toFixed(1)} Hz.`,
+                g11_12: `🎓 Grades 11–12: Wave equation y(x,t) = ${amp}·sin(kx − ${(2 * Math.PI * freq).toFixed(1)}t); acoustic intensity I ∝ A²·ω².`,
               })}
             </p>
           </div>
@@ -1206,6 +1251,10 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
     let rafId = 0;
 
     const draw = (ts: number) => {
+      if (document.hidden) {
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
       const pulse = Math.sin(ts * 0.008) * 0.5 + 0.5;
       ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = '#0b1e49';
@@ -1392,24 +1441,32 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
               <h3 className="font-display text-base font-extrabold">
                 {reactionStarted ? outcome.title : `${subA.emoji} ${subA.name} + ${subB.emoji} ${subB.name}`}
               </h3>
-              {grade !== 'g1_3' && (
+              {(grade === 'g6_8' || grade === 'g9_10' || grade === 'g11_12') && (
                 <p className="font-mono text-xs text-amber-300">
                   {reactionStarted ? outcome.equation : `${subA.formula} + ${subB.formula} → Click Mix!`}
                 </p>
               )}
               <p className="text-xs text-blue-100 leading-relaxed">
                 {reactionStarted
-                  ? gradeText(grade, {
+                  ? gradeExplain(grade, {
                       simple: outcome.simple,
                       mid: outcome.mid,
                       advanced: outcome.advanced,
+                      g1_3: `🌟 What happened: ${outcome.simple}`,
+                      g4_5: `🔎 Why it happened: ${outcome.simple} Notice temperature moved ${outcome.tempDelta >= 0 ? `+${outcome.tempDelta}` : outcome.tempDelta}°C and pH indicator reads ${outcome.ph.toFixed(1)}.`,
+                      g6_8: `📐 Chemical insight: ${outcome.mid} (${outcome.tag}, pH ${outcome.ph.toFixed(1)}).`,
+                      g9_10: `📊 High School Analysis: ${outcome.mid} ΔT = ${outcome.tempDelta >= 0 ? `+${outcome.tempDelta}` : outcome.tempDelta}°C · Equation: ${outcome.equation}.`,
+                      g11_12: `🎓 Mechanism & Thermodynamics: ${outcome.advanced}`,
                     })
                   : gradeMission}
               </p>
               {reactionStarted && (
-                <div className="flex justify-center gap-4 pt-1 text-[11px] font-bold text-cyan-200">
-                  <span>Temp: {liveTemp}°C</span>
-                  <span>pH: {outcome.ph.toFixed(1)}</span>
+                <div className="flex justify-center flex-wrap gap-3 pt-1 text-[11px] font-bold text-cyan-200">
+                  <span>Temp: {liveTemp}°C ({outcome.tempDelta >= 0 ? `+${outcome.tempDelta}` : outcome.tempDelta}°C)</span>
+                  {grade !== 'g1_3' && <span>pH: {outcome.ph.toFixed(1)}</span>}
+                  {(grade === 'g9_10' || grade === 'g11_12') && (
+                    <span>{outcome.tempDelta > 2 ? 'Exothermic' : outcome.tempDelta < -1 ? 'Endothermic' : 'Thermoneutral'}</span>
+                  )}
                 </div>
               )}
             </div>
@@ -1567,7 +1624,15 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               <strong>Real-world use:</strong> {selectedEl.use}
             </p>
-            <p className="text-xs font-mono text-slate-500">Mass: {selectedEl.mass} u · Shells: {selectedEl.shells.join('·')}</p>
+            <div className="rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/70 p-2.5 text-[11px] text-slate-700 dark:text-slate-200">
+              {gradeValue(grade, {
+                g1_3: `🌟 Fun fact: ${selectedEl.name} (${selectedEl.sym}) is atom #${selectedEl.z}!`,
+                g4_5: `🔎 Electrons: ${selectedEl.name} carries ${selectedEl.z} tiny electrons circling in ${selectedEl.shells.length} ring${selectedEl.shells.length === 1 ? '' : 's'}.`,
+                g6_8: `📐 Atomic build: Atomic number Z = ${selectedEl.z} protons · Shells: ${selectedEl.shells.join(' · ')} (${selectedEl.shells[selectedEl.shells.length - 1]} valence e⁻).`,
+                g9_10: `📊 Molar mass ≈ ${selectedEl.mass} g/mol · Group: ${selectedEl.group} · Valence configuration: ${selectedEl.shells[selectedEl.shells.length - 1]} outer electrons.`,
+                g11_12: `🎓 Exact atomic weight ${selectedEl.mass} u · Z=${selectedEl.z} (${selectedEl.group}) · Shell occupancy [${selectedEl.shells.join(', ')}] governs bonding & ionization.`,
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -1623,6 +1688,10 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
     };
 
     const render = (ts: number) => {
+      if (document.hidden) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
       const speed = (bpm / 60) * 0.6;
       const offset = (ts * 0.001 * speed) % 1;
       ctx.clearRect(0, 0, W, H);
@@ -1670,6 +1739,10 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
     let rafId = 0;
 
     const render = () => {
+      if (document.hidden) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
       ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = '#0b1e49';
       ctx.fillRect(0, 0, W, H);
@@ -1795,7 +1868,13 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
             <p className="text-[11px] font-bold uppercase text-blue-600 dark:text-cyan-300">Tap any cell part to inspect</p>
             <h3 className="font-display text-xl font-extrabold">{selectedOrg.name}</h3>
             <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
-              {gradeText(grade, { simple: selectedOrg.simple, mid: selectedOrg.mid, advanced: selectedOrg.advanced })}
+              {gradeExplain(grade, {
+                simple: selectedOrg.simple,
+                mid: selectedOrg.mid,
+                advanced: selectedOrg.advanced,
+                g4_5: `🔎 Grades 4–5 (${cellKind} cell): ${selectedOrg.simple} Together with the cell wall/membrane, it keeps the cell alive!`,
+                g9_10: `📊 Grades 9–10 (${cellKind} cell): ${selectedOrg.mid} (${selectedOrg.advanced})`,
+              })}
             </p>
             <div className="flex flex-wrap gap-1.5 pt-2">
               {visibleOrganelles.map((o) => (
@@ -1834,10 +1913,12 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
               ))}
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pt-1">
-              {gradeText(grade, {
-                simple: `When you run fast, your heart beats faster to send fresh air and energy to your muscles!`,
-                mid: `Higher activity makes muscles need more oxygen, raising both heartbeat (${bpm} bpm) and breathing rate.`,
-                advanced: `Cardiac output Q = HR × SV rises via sympathetic adrenaline signaling to support aerobic ATP production.`,
+              {gradeValue(grade, {
+                g1_3: `🌟 Grades 1–3: Feel your chest! Running makes your heart drum faster (${bpm} beats/min) to give muscles super fuel!`,
+                g4_5: `🔎 Grades 4–5: Faster movement jumps heartbeat to ${bpm} bpm and breathing to ${breaths}/min so blood delivers extra oxygen.`,
+                g6_8: `📐 Grades 6–8: Muscles burn more glucose & O₂ during activity, raising heart rate (${bpm} bpm) and respiratory rate (${breaths}/min).`,
+                g9_10: `📊 Grades 9–10: Autonomic nervous system boosts sinoatrial (SA) node pacing to ${bpm} bpm and tidal ventilation to support cellular respiration.`,
+                g11_12: `🎓 Grades 11–12: Cardiac output Q = HR(${bpm}) × SV surges via β₁-adrenergic signaling; QRS complex period = ${(60 / bpm).toFixed(2)} s.`,
               })}
             </p>
           </div>
@@ -1872,10 +1953,12 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
               <input type="range" min={0} max={100} value={water} onChange={(e) => setWater(Number(e.target.value))} className="w-full accent-blue-500" />
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              {gradeText(grade, {
-                simple: `Plants drink water, breathe CO₂, and soak up sun to make oxygen bubbles! Right now they need more ${limiter}.`,
-                mid: `6CO₂ + 6H₂O + Light → C₆H₁₂O₆ + 6O₂. Output is capped by the lowest ingredient (${limiter}).`,
-                advanced: `Blackman's law of limiting factors constrains net O₂ evolution rate to min(I_light, [CO₂], H₂O) = ${photoRate}%.`,
+              {gradeValue(grade, {
+                g1_3: `🌟 Grades 1–3: Leaves drink water + sunlight + air to bubble fresh oxygen (${photoRate}%)! Give them more ${limiter} to bubble faster!`,
+                g4_5: `🔎 Grades 4–5: Plants make their own food in sunlight. Right now the bottleneck holding back oxygen bubbles is ${limiter}.`,
+                g6_8: `📐 Grades 6–8: 6CO₂ + 6H₂O + Light → Glucose + 6O₂. Output (${photoRate}%) is capped by the lowest input (${limiter}).`,
+                g9_10: `📊 Grades 9–10: Light-dependent & Calvin cycle throughput hits ${photoRate}% — increasing non-limiting factors won't boost O₂ until ${limiter} rises.`,
+                g11_12: `🎓 Grades 11–12: Blackman's law of limiting factors caps net O₂ evolution at min(I_light, [CO₂], H₂O) = ${photoRate}% (rate-limited by ${limiter}).`,
               })}
             </p>
           </div>
@@ -1906,6 +1989,15 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
               </div>
             ))}
           </div>
+          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2.5">
+            {gradeValue(grade, {
+              g1_3: `🌟 Grades 1–3: DNA is a secret recipe built from 4 puzzle letters (A, T, G, C) that always match in pairs!`,
+              g4_5: `🔎 Grades 4–5: Notice how A pairs with T and G pairs with C across both strands (${cleanDna.length} letters long).`,
+              g6_8: `📐 Grades 6–8: Transcription copies DNA into single-strand mRNA (replacing T with U) to carry instructions out of the nucleus.`,
+              g9_10: `📊 Grades 9–10: Ribosomes read 3-base mRNA codons (${codons.length} complete triplet${codons.length === 1 ? '' : 's'}) to assemble amino acids.`,
+              g11_12: `🎓 Grades 11–12: 5'→3' antisense transcription yields ${codons.map((c) => c.aa).join(' → ') || 'polypeptide chain'}; degeneracy & wobble occur at position 3.`,
+            })}
+          </p>
         </div>
       )}
     </div>

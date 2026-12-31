@@ -24,7 +24,7 @@ export interface DevicePrefs {
   defaultVoiceRate: number;
 }
 
-export const DEFAULT_HOME_CARD_ORDER = ['hero', 'missions', 'pet', 'quick', 'notices'];
+export const DEFAULT_HOME_CARD_ORDER = ['hero', 'countdown', 'missions', 'pet', 'quick', 'notices'];
 
 const STORAGE_KEY = 'madss_device_prefs_v1';
 
@@ -66,10 +66,18 @@ export function getDevicePrefs(): DevicePrefs {
         parsed.fontSizePct <= 125
           ? parsed.fontSizePct
           : DEFAULT_PREFS.fontSizePct,
-      homeCardOrder:
-        Array.isArray(parsed.homeCardOrder) && parsed.homeCardOrder.length > 0
-          ? parsed.homeCardOrder
-          : [...DEFAULT_HOME_CARD_ORDER],
+      homeCardOrder: (() => {
+        if (!Array.isArray(parsed.homeCardOrder) || parsed.homeCardOrder.length === 0) {
+          return [...DEFAULT_HOME_CARD_ORDER];
+        }
+        if (!parsed.homeCardOrder.includes('countdown')) {
+          const heroIdx = parsed.homeCardOrder.indexOf('hero');
+          const nextOrder = [...parsed.homeCardOrder];
+          nextOrder.splice(heroIdx >= 0 ? heroIdx + 1 : 0, 0, 'countdown');
+          return nextOrder;
+        }
+        return parsed.homeCardOrder;
+      })(),
       hiddenHomeCards: Array.isArray(parsed.hiddenHomeCards) ? parsed.hiddenHomeCards : [],
       defaultVoiceRate:
         typeof parsed.defaultVoiceRate === 'number' &&

@@ -12,9 +12,15 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { friendlyAuthError, isValidUsername } from '../lib/firebase';
+import { friendlyAuthError } from '../lib/firebase';
 import { playCorrect, playSwitch, playTap } from '../lib/sounds';
 import { SparkLabFooter } from '../components/SparkLabFooter';
+import {
+  ROLE_OPTIONS,
+  SECTION_OPTIONS,
+  type SectionColorId,
+  type UserRole,
+} from '../lib/types';
 
 type Mode = 'signin' | 'signup';
 
@@ -22,8 +28,10 @@ export function AuthScreen() {
   const { signIn, signUp, signInWithGoogle } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const [mode, setMode] = useState<Mode>('signin');
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [section, setSection] = useState<SectionColorId>('Blue');
+  const [role, setRole] = useState<UserRole>('student');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
@@ -53,15 +61,9 @@ export function AuthScreen() {
     e.preventDefault();
     setError(null);
 
-    const cleaned = username.trim();
-    const isEmail = cleaned.includes('@');
-    if (isEmail) {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
-        setError('Enter a valid email or tap Continue with Google above.');
-        return;
-      }
-    } else if (!isValidUsername(cleaned)) {
-      setError('Use 3–24 letters, numbers, dots, dashes, or underscores.');
+    const cleaned = email.trim().toLowerCase();
+    if (!cleaned || !cleaned.includes('@') || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+      setError('Please enter a valid email address.');
       return;
     }
     if (password.length < 6) {
@@ -72,14 +74,11 @@ export function AuthScreen() {
     setBusy(true);
     try {
       if (mode === 'signup') {
-        if (isEmail) {
-          setError('For Gmail accounts, tap "Continue with Google" above.');
-          setBusy(false);
-          return;
-        }
         await signUp({
-          username: cleaned,
+          email: cleaned,
           password,
+          role,
+          section,
         });
       } else {
         await signIn(cleaned, password);
@@ -125,7 +124,7 @@ export function AuthScreen() {
         initial={{ opacity: 0, y: 18, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.35, ease: 'easeOut' }}
-        className="relative z-10 w-full max-w-[404px] space-y-3"
+        className="relative z-10 w-full max-w-[420px] space-y-3"
       >
         <div className="rounded-[2rem] p-[1.5px] bg-gradient-to-br from-cyan-400 via-indigo-500 to-fuchsia-500 shadow-[0_24px_70px_-16px_rgba(37,99,235,0.4)]">
           <div className="rounded-[calc(2rem-1.5px)] bg-white/95 dark:bg-[#0b1224]/95 px-6 sm:px-7 pt-7 pb-6">
@@ -176,7 +175,7 @@ export function AuthScreen() {
             {/* Sign In / Create Account Switcher */}
             <div className="my-4 flex items-center gap-3 text-[10.5px] font-bold tracking-wider text-slate-400 uppercase">
               <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-              <span>OR USERNAME</span>
+              <span>OR EMAIL</span>
               <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
             </div>
 
@@ -209,11 +208,11 @@ export function AuthScreen() {
               <div className="relative">
                 <AtSign className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
-                  type="text"
-                  autoComplete="username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder={mode === 'signup' ? 'Pick a username (no spaces)' : 'Username or email'}
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Enter your email address"
                   className="w-full h-11 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 pl-10 pr-3.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 transition-colors"
                 />
               </div>
@@ -236,6 +235,68 @@ export function AuthScreen() {
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+
+              {mode === 'signup' && (
+                <div className="space-y-2.5 pt-1">
+                  <div>
+                    <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+                      Class Section
+                    </span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {SECTION_OPTIONS.map((sec) => {
+                        const active = section === sec.id;
+                        return (
+                          <button
+                            key={sec.id}
+                            type="button"
+                            onClick={() => {
+                              playTap();
+                              setSection(sec.id);
+                            }}
+                            className={`h-9 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                              active
+                                ? `${sec.badge} border-current ring-2 ring-cyan-400/50`
+                                : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            <span className={`h-2.5 w-2.5 rounded-full ${sec.swatch}`} />
+                            <span>{sec.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+                      Role
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {ROLE_OPTIONS.map((r) => {
+                        const active = role === r.id;
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => {
+                              playTap();
+                              setRole(r.id);
+                            }}
+                            className={`h-9 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1 transition-all ${
+                              active
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            <span>{r.emoji}</span>
+                            <span>{r.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {error && (
                 <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">

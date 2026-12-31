@@ -84,8 +84,12 @@ interface GameViewportShellProps {
   reactions?: string[];
   onReaction?: (emoji: string) => void;
   activeBurst?: string | null;
+  defaultLayoutMode?: 'fill' | '9:16' | '16:9';
+  scrollable?: boolean;
   children: React.ReactNode;
 }
+
+type ViewportAspectMode = 'fill' | '9:16' | '16:9';
 
 const ACCENT_BORDER: Record<NonNullable<GameViewportShellProps['accentColor']>, string> = {
   cyan: 'border-cyan-400/60',
@@ -110,11 +114,14 @@ export function GameViewportShell({
   reactions = GAME_REACTIONS,
   onReaction,
   activeBurst,
+  defaultLayoutMode = 'fill',
+  scrollable = false,
   children,
 }: GameViewportShellProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const fps = useFpsMeter(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [layoutMode, setLayoutMode] = useState<ViewportAspectMode>(defaultLayoutMode);
   const [showReactions, setShowReactions] = useState(false);
   const [localBurst, setLocalBurst] = useState<string | null>(null);
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
@@ -130,8 +137,8 @@ export function GameViewportShell({
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFs);
 
-    // Attempt graceful landscape lock on mobile if already fullscreen
-    if (autoLandscape && document.fullscreenElement) {
+    // Attempt graceful landscape lock only when requesting landscape or 16:9 fullscreen
+    if (autoLandscape && layoutMode === '16:9' && document.fullscreenElement) {
       const orient = screen.orientation as ScreenOrientation & {
         lock?: (o: string) => Promise<void>;
       };
@@ -149,7 +156,7 @@ export function GameViewportShell({
         // ignore
       }
     };
-  }, [autoLandscape]);
+  }, [autoLandscape, layoutMode]);
 
   const toggleFullscreen = async () => {
     playTap();
@@ -159,7 +166,7 @@ export function GameViewportShell({
     try {
       if (!document.fullscreenElement) {
         await el.requestFullscreen?.();
-        if (autoLandscape) {
+        if (autoLandscape || layoutMode === '16:9') {
           const orient = screen.orientation as ScreenOrientation & {
             lock?: (o: string) => Promise<void>;
           };
@@ -184,26 +191,43 @@ export function GameViewportShell({
 
   const burst = activeBurst ?? localBurst;
 
+  const stageClass =
+    layoutMode === '9:16'
+      ? 'relative h-full max-h-[100dvh] aspect-[9/16] max-w-full rounded-none sm:rounded-2xl overflow-hidden border border-slate-700/80 shadow-2xl bg-slate-950'
+      : layoutMode === '16:9'
+        ? 'relative w-full max-w-full aspect-video max-h-[100dvh] rounded-none sm:rounded-2xl overflow-hidden border border-slate-700/80 shadow-2xl bg-slate-950'
+        : 'relative w-full h-full';
+
   return (
     <div
       ref={rootRef}
-      className="fixed inset-0 z-[70] bg-slate-950 text-white overflow-hidden select-none touch-none"
+      className={`fixed inset-0 z-[70] bg-slate-950 text-white overflow-hidden select-none flex items-center justify-center ${
+        scrollable ? 'touch-pan-y' : 'touch-none'
+      }`}
     >
-      {/* Full-viewport 3D Canvas / Game layer */}
-      <div className="absolute inset-0">{children}</div>
+      {/* Fullscreen / 9:16 / 16:9 Game Stage */}
+      <div className={stageClass}>
+        {scrollable ? (
+          <div className="w-full h-full overflow-y-auto touch-pan-y pt-14 px-2.5 pb-6 sm:px-5">
+            <div className="mx-auto max-w-5xl">{children}</div>
+          </div>
+        ) : (
+          <div className="w-full h-full relative">{children}</div>
+        )}
+      </div>
 
       {/* Top Non-Overlapping HUD Bar (NO backdrop-blur over WebGL for steady 60fps) */}
-      <div className="pointer-events-none fixed top-0 left-0 right-0 z-[80] flex items-start justify-between gap-2 px-2.5 pt-2.5">
+      <div className="pointer-events-none fixed top-0 left-0 right-0 z-[80] flex items-start justify-between gap-1.5 px-2.5 pt-2.5">
         {/* Top-Left: FPS Bar + Game Title + Player Count */}
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 min-w-0">
           <FpsBadge fps={fps} />
           <div
-            className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border ${ACCENT_BORDER[accentColor]} bg-slate-950/88 px-2.5 py-1 text-xs font-extrabold tracking-wide shadow-md`}
+            className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border ${ACCENT_BORDER[accentColor]} bg-slate-950/90 px-2.5 py-1 text-xs font-extrabold tracking-wide shadow-md`}
           >
             <span className="truncate max-w-[140px]">{title}</span>
           </div>
           {typeof playerCount === 'number' && (
-            <div className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/50 bg-slate-950/88 px-2 py-1 font-mono text-[11px] font-bold text-cyan-200 shadow-md">
+            <div className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/50 bg-slate-950/90 px-2 py-1 font-mono text-[11px] font-bold text-cyan-200 shadow-md">
               <Users className="h-3.5 w-3.5" />
               <span>{playerCount}</span>
             </div>
@@ -217,8 +241,33 @@ export function GameViewportShell({
           </div>
         )}
 
-        {/* Top-Right: Study Power-Up, Reaction Button (TOP!), Invite, Rotate/Fullscreen, Audio, Exit */}
-        <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+        {/* Top-Right: Aspect Ratio (Fill / 9:16 / 16:9), Study Power-Up, Reaction, Voice, Invite, Fullscreen, Audio, Exit */}
+        <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div
+            className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-900 p-0.5 shadow-sm"
+            role="group"
+            aria-label="Screen aspect ratio"
+          >
+            {(['fill', '9:16', '16:9'] as ViewportAspectMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => {
+                  playTap();
+                  triggerHaptic(8);
+                  setLayoutMode(mode);
+                }}
+                className={`px-1.5 sm:px-2 py-1 rounded-md text-[10px] font-extrabold transition-colors ${
+                  layoutMode === mode
+                    ? 'bg-cyan-500 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {mode === 'fill' ? 'Fill' : mode}
+              </button>
+            ))}
+          </div>
+
           {onEduAction && (
             <button
               type="button"
@@ -234,7 +283,7 @@ export function GameViewportShell({
               <span className="hidden md:inline">{eduButtonLabel || 'Study Boost'}</span>
             </button>
           )}
-          <div className="relative">
+          <div className="relative hidden sm:block">
             <button
               type="button"
               onClick={() => {
@@ -274,14 +323,14 @@ export function GameViewportShell({
             onPointerLeave={() => setIsTalking(false)}
             title="Hold to talk (Voice Chat)"
             aria-label="Voice chat push to talk"
-            className={`flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold shadow-sm transition-colors active:scale-95 ${
+            className={`hidden md:flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold shadow-sm transition-colors active:scale-95 ${
               isTalking
                 ? 'border-emerald-400 bg-emerald-700 text-white'
                 : 'border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-100'
             }`}
           >
             {isTalking ? <Mic className="h-4 w-4 text-emerald-200" /> : <MicOff className="h-4 w-4" />}
-            <span className="hidden md:inline">{isTalking ? 'Talking...' : 'Voice Chat'}</span>
+            <span>{isTalking ? 'Talking...' : 'Voice Chat'}</span>
           </button>
 
           {onInvite && (
@@ -303,7 +352,7 @@ export function GameViewportShell({
           <button
             type="button"
             onClick={() => void toggleFullscreen()}
-            title={isFullscreen ? 'Exit Fullscreen' : 'Landscape Fullscreen'}
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
             aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
             className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 text-white shadow-sm active:scale-95"
           >
@@ -339,8 +388,8 @@ export function GameViewportShell({
         </div>
       </div>
 
-      {/* Landscape recommendation chip (non-blocking) on portrait phones */}
-      {autoLandscape && isPortraitMobile && !isFullscreen && (
+      {/* Landscape recommendation chip (non-blocking) only when 16:9 mode chosen or requested on portrait mobile */}
+      {autoLandscape && layoutMode === '16:9' && isPortraitMobile && !isFullscreen && (
         <div className="pointer-events-auto fixed top-14 left-1/2 z-[78] -translate-x-1/2">
           <button
             type="button"

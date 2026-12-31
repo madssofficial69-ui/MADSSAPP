@@ -4,10 +4,12 @@
 
 import { computeLevelFromXp, getXpRequiredForLevel } from './types';
 import { ENTRY_ANIMATIONS } from './entryAnimations';
+import { isValidMorkId, MORK_BUDDIES } from './morkCatalog';
 
 export const DEVELOPER_EMAIL = 'madssofficial69@gmail.com';
 export const DEVELOPER_EMAILS = [
   'madssofficial69@gmail.com',
+  'samplayz356@gmail.com',
   'samplay356@gmail.com',
   'prithvi15dec@gmail.com',
 ] as const;
@@ -28,6 +30,7 @@ export function isDeveloperUser(
 export const ADMIN_EMAILS = [
   'deepsaiofficial@gmail.com',
   'madssofficial69@gmail.com',
+  'samplayz356@gmail.com',
 ] as const;
 
 export function isAdminEmail(email?: string | null): boolean {
@@ -141,7 +144,7 @@ export function getRankForXp(xp: number): {
   };
 }
 
-export type ShopCategory = 'frame' | 'badge' | 'powerup' | 'banner' | 'soundpack' | 'entry';
+export type ShopCategory = 'frame' | 'badge' | 'powerup' | 'banner' | 'soundpack' | 'entry' | 'mork';
 export type ShopRarity = 'common' | 'rare' | 'epic' | 'legendary';
 
 export interface ShopItem {
@@ -321,8 +324,25 @@ const ENTRY_SHOP_ITEMS: ShopItem[] = ENTRY_ANIMATIONS.map((e) => ({
   previewClass: e.previewClass,
 }));
 
-// Total: 35 frames + 40 badges + 15 powerups + 15 banners + 10 soundpacks + 50 entry animations = 165 items!
+// 520 Coin-Shop Mork 3D AI Buddies (neko is starter free; 519 unlockable with Coins)
+export const MORK_SHOP_ITEMS: ShopItem[] = MORK_BUDDIES.map((b) => ({
+  id: `mork-${b.id}`,
+  name: b.id === 'neko' ? 'Neko-Mork (Starter)' : b.name,
+  description: b.tagline,
+  category: 'mork',
+  rarity: b.rarity,
+  price: b.price,
+  emoji: b.emoji,
+  previewClass: b.swatch,
+}));
+
+export const VALID_MORK_IDS = {
+  has: (id: string) => isValidMorkId(id),
+};
+
+// Total: 685+ items including 520 Mork 3D AI Buddies!
 export const SHOP_ITEMS: ShopItem[] = [
+  ...MORK_SHOP_ITEMS,
   ...ENTRY_SHOP_ITEMS,
   ...FRAME_ITEMS,
   ...BADGE_ITEMS,
@@ -338,6 +358,18 @@ export const VALID_BADGE_IDS = new Set(['none', 'developer', ...BADGE_ITEMS.map(
 export const VALID_ENTRY_IDS = new Set(['none', ...ENTRY_SHOP_ITEMS.map((i) => i.id)]);
 export const VALID_BANNER_SHOP_IDS = new Set(BANNER_SHOP_ITEMS.map((i) => i.id));
 export const VALID_SOUNDPACK_IDS = new Set(SOUNDPACK_ITEMS.map((i) => i.id));
+
+/** New Year 2x EXP Week lasts 7 full days starting Jan 1 (Jan 1 00:00 -> Jan 8 00:00). */
+export function isNewYearDoubleXpWeek(now: Date = new Date()): boolean {
+  const month = now.getMonth() + 1;
+  const day = now.getDate();
+  return month === 1 && day >= 1 && day <= 7;
+}
+
+export function getNewYearDoubleXpEndMs(now: Date = new Date()): number {
+  const year = now.getFullYear();
+  return new Date(year, 0, 8, 0, 0, 0).getTime();
+}
 
 export const RARITY_STYLES: Record<ShopRarity, { label: string; chip: string; order: number }> = {
   common: {

@@ -30,6 +30,8 @@ import { playTap } from '../lib/sounds';
 import { getBadgeOption } from '../lib/rewards';
 import {
   formatRelativeDate,
+  formatRoleLabel,
+  getSectionOption,
   isMemberOnline,
   type Announcement,
   type ClassMember,
@@ -96,6 +98,7 @@ export function SearchScreen({
           shortId.includes(q) ||
           m.displayName.toLowerCase().includes(q) ||
           (m.favoriteSubject ?? '').toLowerCase().includes(q) ||
+          (m.section ?? '').toLowerCase().includes(q) ||
           m.role.toLowerCase().includes(q) ||
           (m.statusText ?? '').toLowerCase().includes(q)
         );
@@ -142,7 +145,7 @@ export function SearchScreen({
             Search
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Find classmates &amp; teachers by User ID, name, or subject
+            Find accounts, classmates &amp; teachers by name, User ID, or subject
           </p>
         </div>
 
@@ -321,7 +324,8 @@ export function SearchScreen({
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
                         <span>
-                          {m.role === 'teacher' ? 'Teacher' : 'Student'}
+                          {formatRoleLabel(m.role)}
+                          {m.section ? ` · ${getSectionOption(m.section).label}` : ''}
                           {m.favoriteSubject ? ` · ${m.favoriteSubject}` : ''}
                         </span>
                         {online && (

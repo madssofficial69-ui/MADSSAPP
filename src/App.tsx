@@ -46,14 +46,15 @@ import { SocialProvider, useSocial } from './contexts/SocialContext';
 import { GameInviteProvider, useGameInvites } from './contexts/GameInviteContext';
 import { LiveMultiplayerModal } from './components/LiveMultiplayerModal';
 import { QuizArenaMP } from './components/QuizArenaMP';
+import { Racing3DGame } from './components/Racing3DGame';
 import { RightEdgeScrollRail } from './components/RightEdgeScrollRail';
 import { ConfettiBurst } from './components/ConfettiBurst';
-import { FpsBadge, useFpsMeter } from './components/GameViewportShell';
+import { FpsBadge, GameViewportShell, useFpsMeter } from './components/GameViewportShell';
 import { getActiveFestival } from './lib/festivals';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AvatarBadge } from './components/AvatarBadge';
 import { VerifiedBadge } from './components/DeveloperBadge';
-import { DEFAULT_APP_CONFIG, subscribeAppConfig, type AppConfig } from './lib/moderation';
+import { clearAppConfigBannerIfDirty } from './lib/moderation';
 import { SparkLabFooter } from './components/SparkLabFooter';
 import { APP_LOGO_SRC, SplashScreen } from './components/SplashScreen';
 import { VoiceCallOverlay } from './components/VoiceCallOverlay';
@@ -80,7 +81,7 @@ import {
   type DevicePrefs,
 } from './lib/devicePrefs';
 import type { AiSavedSession } from './lib/activityHistory';
-import { isMemberOnline } from './lib/types';
+import { formatRoleLabel, getSectionOption, isMemberOnline } from './lib/types';
 import { AuthScreen } from './screens/AuthScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { AccountSetupModal } from './components/AccountSetupModal';
@@ -164,7 +165,7 @@ const MOBILE_PRIMARY_TABS: { id: TabId; label: string; icon: React.ComponentType
   { id: 'home', label: 'Home', icon: Home },
   { id: 'schoolessentials', label: 'School', icon: GraduationCap },
   { id: 'lab', label: 'LAB', icon: FlaskConical },
-  { id: 'learn', label: 'Games', icon: BookOpenCheck },
+  { id: 'learn', label: 'Learn', icon: BookOpenCheck },
   { id: 'chats', label: 'Chats', icon: MessageCircle },
 ];
 
@@ -233,7 +234,6 @@ function AuthenticatedShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [morkPrompt, setMorkPrompt] = useState<string | null>(null);
   const [tabHiddenBlur, setTabHiddenBlur] = useState(false);
-  const [appConfig, setAppConfig] = useState<AppConfig>(DEFAULT_APP_CONFIG);
   const pendingFollowCount = follow.incomingPending.length;
   const {
     members,
@@ -261,9 +261,14 @@ function AuthenticatedShell() {
   const lastLevelRef = useRef<number | null>(null);
   const globalFps = useFpsMeter(devicePrefs.showGlobalFps);
 
+  const bannerCleanupRanRef = useRef(false);
   useEffect(() => subscribeSoundEnabled(setSoundOn), []);
-  useEffect(() => subscribeAppConfig(setAppConfig), []);
   useEffect(() => subscribeDevicePrefs(setDevicePrefs), []);
+  useEffect(() => {
+    if (!isAdmin || bannerCleanupRanRef.current) return;
+    bannerCleanupRanRef.current = true;
+    clearAppConfigBannerIfDirty().catch(() => {});
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!profile?.uid) return;
@@ -375,9 +380,9 @@ function AuthenticatedShell() {
       {/* Celebratory confetti burst on level-up */}
       <ConfettiBurst active={levelUpBurst > 0} onDone={() => setLevelUpBurst(0)} />
 
-      {/* Privacy Blur Overlay */}
+      {/* Privacy Guard Overlay */}
       {tabHiddenBlur && (
-        <div className="fixed inset-0 z-[90] bg-slate-950/85 backdrop-blur-xl flex flex-col items-center justify-center text-white p-6 text-center pointer-events-none">
+        <div className="fixed inset-0 z-[90] bg-slate-950/96 flex flex-col items-center justify-center text-white p-6 text-center pointer-events-none">
           <p className="font-display text-xl font-extrabold">MADSSAPP Privacy Guard</p>
           <p className="text-xs text-slate-300 mt-1">Content hidden while window is inactive.</p>
         </div>
@@ -583,12 +588,7 @@ function AuthenticatedShell() {
                 {profile?.isDeveloper && <VerifiedBadge compact />}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                {classroom?.name
-                  ? `${classroom.grade}-${classroom.section}`
-                  : profile?.grade === 'School'
-                    ? 'MADSSAPP'
-                    : `${profile?.grade}-${profile?.section}`}{' '}
-                · {profile?.role === 'teacher' ? 'Teacher' : 'Student'}
+                {getSectionOption(profile?.section).label} · {formatRoleLabel(profile?.role)}
               </p>
             </div>
           </button>
@@ -616,6 +616,17 @@ function AuthenticatedShell() {
             <span className="font-display text-base font-extrabold tracking-tight">MADSSAPP</span>
           </div>
           <div className="flex items-center gap-0.5">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => switchTab('admin')}
+                aria-label="Open Admin Console"
+                className="min-h-[34px] px-2.5 mr-1 flex items-center gap-1 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-700 dark:text-amber-300 text-[11px] font-extrabold hover:bg-amber-500/30"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Admin</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
@@ -676,45 +687,28 @@ function AuthenticatedShell() {
                   : 'max-w-full px-3.5 py-4 pb-[calc(var(--bottom-nav-height,4rem)+env(safe-area-inset-bottom,0px)+1.5rem)]'
           }`}
         >
-          {/* Auto-Updating Festival & Event Banner (No Countdown Timers) */}
+          {/* Clean Event Banner */}
           {(() => {
             const fest = getActiveFestival();
             return (
               <div
-                className={`madss-festival-sheen mb-4 rounded-2xl px-4 py-2.5 border border-white/15 bg-gradient-to-r ${fest.bannerGradient} bg-slate-900/5 dark:bg-slate-900/50 flex flex-wrap items-center justify-between gap-2`}
+                className={`mb-4 rounded-2xl px-4 py-2.5 border border-white/15 bg-gradient-to-r ${fest.bannerGradient} bg-slate-900/5 dark:bg-slate-900/50 flex flex-wrap items-center justify-between gap-2`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="text-2xl madss-emoji-float shrink-0">{fest.emoji}</span>
+                  <span className="text-xl shrink-0">{fest.emoji}</span>
                   <div className="min-w-0">
                     <p className="text-xs font-black text-slate-900 dark:text-white truncate">
                       {fest.name} · <span className="text-cyan-700 dark:text-cyan-300">{fest.greeting}</span>
                     </p>
-                    <p className="text-[10px] text-slate-600 dark:text-slate-300 truncate">
-                      {fest.perks.join(' • ')} · Study Focus Mode Active
-                    </p>
                   </div>
                 </div>
                 <span className="shrink-0 px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400/40 text-[10px] font-black text-amber-800 dark:text-amber-200">
-                  {fest.xpMultiplier > 1 ? `${fest.xpMultiplier}x Study XP` : fest.badge}
+                  {fest.xpMultiplier > 1 ? `${fest.xpMultiplier}× EXP Week` : fest.badge}
                 </span>
               </div>
             );
           })()}
 
-          {(appConfig.announcementEnabled && appConfig.announcementText.trim()) || appConfig.maintenanceBanner ? (
-            <div
-              className={`mb-4 rounded-2xl px-4 py-2.5 text-xs font-semibold border ${
-                appConfig.maintenanceBanner || appConfig.announcementType === 'warning'
-                  ? 'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-200'
-                  : appConfig.announcementType === 'update'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
-                    : 'bg-blue-50 border-blue-200 text-blue-900 dark:bg-blue-950/40 dark:border-blue-800 dark:text-blue-200'
-              }`}
-            >
-              {appConfig.maintenanceBanner ? 'Scheduled updates are in progress. ' : ''}
-              {appConfig.announcementText}
-            </div>
-          ) : null}
           <Suspense
             fallback={
               <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs font-semibold text-slate-500">
@@ -838,6 +832,7 @@ function AuthenticatedShell() {
                 <LearnScreen
                   members={members}
                   posts={posts}
+                  chats={chats}
                   onStartDmWith={handleStartDmWith}
                   onOpenAiBuddy={() => switchTab('ai')}
                 />
@@ -871,6 +866,7 @@ function AuthenticatedShell() {
                   members={members}
                   posts={posts}
                   onOpenFeed={() => switchTab('feed')}
+                  onOpenAdmin={() => switchTab('admin')}
                 />
               )}
             </div>
@@ -1039,6 +1035,10 @@ function AuthenticatedShell() {
         soundOn={soundOn}
         onToggleSound={() => setSoundEnabled(!soundOn)}
         onOpenGuide={() => setTourOpen(true)}
+        members={members}
+        currentUid={profile?.uid ?? ''}
+        blockedIds={privateData?.blockedUserIds ?? []}
+        onStartDmWith={handleStartDmWith}
       />
 
       {/* Interactive First-Time Mork Tutorial Modal */}
@@ -1073,10 +1073,35 @@ function AuthenticatedShell() {
       {/* Right-Edge Ergonomic Vertical Scroll Rail (Phone & PC) */}
       <RightEdgeScrollRail />
 
-      {/* Active Live Quiz Multiplayer Match Overlay */}
+      {/* Active Live Multiplayer Match Overlay (Fullscreen + 9:16 & 16:9 support) */}
       {activeLiveMatch && (
-        <div className="fixed inset-0 z-[102] bg-slate-950/85 overflow-y-auto p-3 sm:p-6 flex items-center justify-center">
-          <div className="w-full max-w-5xl">
+        activeLiveMatch.gameId === 'racing3d' ? (
+          <GameViewportShell
+            title={activeLiveMatch.gameTitle || 'Nitro Circuit 3D Racing'}
+            accentColor="cyan"
+            autoLandscape={false}
+            onInvite={() =>
+              openInviteModal({ presetGameId: 'racing3d', presetRoomId: activeLiveMatch.roomId })
+            }
+            onExit={closeLiveMatch}
+          >
+            <Racing3DGame
+              initialRoomId={activeLiveMatch.roomId}
+              initialMode="friends"
+              onExit={closeLiveMatch}
+            />
+          </GameViewportShell>
+        ) : (
+          <GameViewportShell
+            title={activeLiveMatch.gameTitle || 'Live Quiz Arena'}
+            accentColor="cyan"
+            scrollable
+            autoLandscape={false}
+            onInvite={() =>
+              openInviteModal({ presetGameId: 'quizarena', presetRoomId: activeLiveMatch.roomId })
+            }
+            onExit={closeLiveMatch}
+          >
             <QuizArenaMP
               roomId={activeLiveMatch.roomId}
               onInvitePlayers={(_id, room) =>
@@ -1084,8 +1109,8 @@ function AuthenticatedShell() {
               }
               onClose={closeLiveMatch}
             />
-          </div>
-        </div>
+          </GameViewportShell>
+        )
       )}
     </div>
   );

@@ -2,107 +2,28 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-export type MorkBuddyId = 'neko' | 'sakura' | 'kitsune' | 'valkyrie' | 'phoenix' | 'astral';
+import {
+  getMorkBuddy,
+  isValidMorkId,
+  MORK_BUDDIES,
+  type MorkBuddyDef,
+  type MorkBuddyRarity,
+  type MorkEarStyle,
+  type MorkFinishType,
+} from '../lib/morkCatalog';
+
+export {
+  getMorkBuddy,
+  isValidMorkId,
+  MORK_BUDDIES,
+  type MorkBuddyDef,
+  type MorkBuddyRarity,
+  type MorkEarStyle,
+  type MorkFinishType,
+};
+
+export type MorkBuddyId = string;
 export type MorkFeeling = 'idle' | 'happy' | 'thinking' | 'talking' | 'guide' | 'love' | 'dizzy' | 'excited';
-
-export interface MorkBuddyDef {
-  id: MorkBuddyId;
-  name: string;
-  minLevel: number;
-  emoji: string;
-  tagline: string;
-  bodyHex: number;
-  accentHex: number;
-  eyeHex: number;
-  haloHex: number;
-  swatch: string;
-  earStyle: 'cat' | 'petal' | 'fox' | 'wing' | 'crown' | 'orbit';
-}
-
-export const MORK_BUDDIES: MorkBuddyDef[] = [
-  {
-    id: 'neko',
-    name: 'Neko-Mork',
-    minLevel: 1,
-    emoji: '😺',
-    tagline: 'Cyber-cat chibi buddy',
-    bodyHex: 0xf8fafc,
-    accentHex: 0x38bdf8,
-    eyeHex: 0x06b6d4,
-    haloHex: 0x6366f1,
-    swatch: 'from-cyan-400 to-indigo-600',
-    earStyle: 'cat',
-  },
-  {
-    id: 'sakura',
-    name: 'Sakura Sprite',
-    minLevel: 5,
-    emoji: '🌸',
-    tagline: 'Blossom anime spirit',
-    bodyHex: 0xfff1f2,
-    accentHex: 0xf472b6,
-    eyeHex: 0xec4899,
-    haloHex: 0xfda4af,
-    swatch: 'from-pink-400 to-rose-500',
-    earStyle: 'petal',
-  },
-  {
-    id: 'kitsune',
-    name: 'Volt Kitsune',
-    minLevel: 10,
-    emoji: '🦊',
-    tagline: 'Electric fox guardian',
-    bodyHex: 0xfefce8,
-    accentHex: 0xfacc15,
-    eyeHex: 0xf97316,
-    haloHex: 0xfde047,
-    swatch: 'from-amber-400 to-orange-500',
-    earStyle: 'fox',
-  },
-  {
-    id: 'valkyrie',
-    name: 'Frost Valkyrie',
-    minLevel: 20,
-    emoji: '❄️',
-    tagline: 'Crystal sky angel',
-    bodyHex: 0xf0f9ff,
-    accentHex: 0x7dd3fc,
-    eyeHex: 0x2563eb,
-    haloHex: 0x38bdf8,
-    swatch: 'from-sky-300 to-blue-600',
-    earStyle: 'wing',
-  },
-  {
-    id: 'phoenix',
-    name: 'Solar Phoenix',
-    minLevel: 35,
-    emoji: '🔥',
-    tagline: 'Blazing star sovereign',
-    bodyHex: 0x1e1b2e,
-    accentHex: 0xf97316,
-    eyeHex: 0xfacc15,
-    haloHex: 0xef4444,
-    swatch: 'from-red-500 via-orange-500 to-amber-400',
-    earStyle: 'crown',
-  },
-  {
-    id: 'astral',
-    name: 'Nebula Astral',
-    minLevel: 50,
-    emoji: '🌌',
-    tagline: 'Cosmic galaxy deity',
-    bodyHex: 0x0f172a,
-    accentHex: 0xc084fc,
-    eyeHex: 0x38bdf8,
-    haloHex: 0xf472b6,
-    swatch: 'from-violet-600 via-fuchsia-500 to-cyan-400',
-    earStyle: 'orbit',
-  },
-];
-
-export function getMorkBuddy(id: string): MorkBuddyDef {
-  return MORK_BUDDIES.find((b) => b.id === id) ?? MORK_BUDDIES[0];
-}
 
 interface Mork3DBuddyCanvasProps {
   buddyId: MorkBuddyId;
@@ -205,19 +126,24 @@ export function Mork3DBuddyCanvas({ buddyId, feeling, size = 84 }: Mork3DBuddyCa
     const root = new THREE.Group();
     scene.add(root);
 
+    const isMetal = def.finish === 'metallic';
+    const isNeon = def.finish === 'neon';
+    const isCrystal = def.finish === 'crystal';
+    const isMatte = def.finish === 'matte';
+
     const shellMat = new THREE.MeshPhysicalMaterial({
       color: def.bodyHex,
-      roughness: 0.22,
-      metalness: 0.08,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.12,
+      roughness: isMetal ? 0.16 : isCrystal ? 0.08 : isMatte ? 0.62 : 0.22,
+      metalness: isMetal ? 0.82 : isCrystal ? 0.25 : isMatte ? 0.05 : 0.1,
+      clearcoat: isMatte ? 0.25 : 0.95,
+      clearcoatRoughness: isCrystal ? 0.04 : 0.12,
     });
     const accentMat = new THREE.MeshStandardMaterial({
       color: def.accentHex,
       emissive: def.accentHex,
-      emissiveIntensity: 0.45,
-      roughness: 0.28,
-      metalness: 0.55,
+      emissiveIntensity: isNeon ? 1.05 : isCrystal ? 0.65 : 0.45,
+      roughness: isMetal ? 0.18 : 0.26,
+      metalness: isMetal ? 0.85 : 0.55,
     });
     const visorMat = new THREE.MeshPhysicalMaterial({
       color: 0x0b1120,
@@ -313,6 +239,33 @@ export function Mork3DBuddyCanvas({ buddyId, feeling, size = 84 }: Mork3DBuddyCa
       rEar.position.set(0.56, 0.88, 0.02);
       rEar.rotation.z = -0.38;
       ornament.add(lEar, rEar);
+    } else if (def.earStyle === 'panda') {
+      const pandaEarGeo = new THREE.SphereGeometry(0.27, 16, 14);
+      const lEar = new THREE.Mesh(pandaEarGeo, visorMat);
+      lEar.scale.set(1, 0.9, 0.65);
+      lEar.position.set(-0.62, 0.8, -0.02);
+      const rEar = new THREE.Mesh(pandaEarGeo, visorMat);
+      rEar.scale.set(1, 0.9, 0.65);
+      rEar.position.set(0.62, 0.8, -0.02);
+      const bambooLeaf = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.36, 4), accentMat);
+      bambooLeaf.position.set(0.18, 0.96, 0.25);
+      bambooLeaf.rotation.z = -0.45;
+      ornament.add(lEar, rEar, bambooLeaf);
+    } else if (def.earStyle === 'ninja') {
+      const headband = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.09, 10, 28), accentMat);
+      headband.rotation.x = Math.PI / 2;
+      headband.position.set(0, 0.44, 0.04);
+      const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), haloMat);
+      crest.position.set(0, 0.46, 0.86);
+      const tail1 = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.55, 4), accentMat);
+      tail1.position.set(0.32, 0.38, -0.92);
+      tail1.rotation.x = -1.25;
+      tail1.rotation.z = -0.35;
+      const tail2 = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.46, 4), haloMat);
+      tail2.position.set(0.16, 0.28, -0.9);
+      tail2.rotation.x = -1.38;
+      tail2.rotation.z = -0.15;
+      ornament.add(headband, crest, tail1, tail2);
     } else if (def.earStyle === 'petal') {
       for (let i = 0; i < 6; i++) {
         const ang = (i / 6) * Math.PI * 2;
@@ -349,6 +302,56 @@ export function Mork3DBuddyCanvas({ buddyId, feeling, size = 84 }: Mork3DBuddyCa
       const moon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), accentMat);
       moon.position.set(1.22, 0, 0);
       ornament.add(moon);
+    } else if (def.earStyle === 'dragon') {
+      const hornGeo = new THREE.ConeGeometry(0.16, 0.78, 6);
+      const lHorn = new THREE.Mesh(hornGeo, haloMat);
+      lHorn.position.set(-0.56, 0.96, -0.05);
+      lHorn.rotation.z = 0.46;
+      lHorn.rotation.x = -0.22;
+      const rHorn = new THREE.Mesh(hornGeo, haloMat);
+      rHorn.position.set(0.56, 0.96, -0.05);
+      rHorn.rotation.z = -0.46;
+      rHorn.rotation.x = -0.22;
+      const browGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), accentMat);
+      browGem.position.set(0, 0.58, 0.8);
+      ornament.add(lHorn, rHorn, browGem);
+    } else if (def.earStyle === 'mecha') {
+      const finGeo = new THREE.BoxGeometry(0.1, 0.72, 0.14);
+      const lFin = new THREE.Mesh(finGeo, accentMat);
+      lFin.position.set(-0.48, 0.95, 0.2);
+      lFin.rotation.z = 0.58;
+      const rFin = new THREE.Mesh(finGeo, accentMat);
+      rFin.position.set(0.48, 0.95, 0.2);
+      rFin.rotation.z = -0.58;
+      const crest = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.34, 0.22), haloMat);
+      crest.position.set(0, 0.88, 0.32);
+      ornament.add(lFin, rFin, crest);
+    } else if (def.earStyle === 'bunny') {
+      const earGeo = new THREE.CapsuleGeometry(0.14, 0.62, 6, 12);
+      const lEar = new THREE.Mesh(earGeo, shellMat);
+      lEar.position.set(-0.42, 1.12, 0.02);
+      lEar.rotation.z = 0.22;
+      const rEar = new THREE.Mesh(earGeo, shellMat);
+      rEar.position.set(0.42, 1.12, 0.02);
+      rEar.rotation.z = -0.22;
+      const tipGeo = new THREE.SphereGeometry(0.12, 10, 10);
+      const lTip = new THREE.Mesh(tipGeo, accentMat);
+      lTip.position.set(-0.5, 1.44, 0.05);
+      const rTip = new THREE.Mesh(tipGeo, accentMat);
+      rTip.position.set(0.5, 1.44, 0.05);
+      ornament.add(lEar, rEar, lTip, rTip);
+    } else if (def.earStyle === 'angel') {
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.045, 10, 28), haloMat);
+      halo.rotation.x = Math.PI / 2;
+      halo.position.set(0, 1.18, 0);
+      const wingGeo = new THREE.BoxGeometry(0.65, 0.24, 0.08);
+      const lWing = new THREE.Mesh(wingGeo, accentMat);
+      lWing.position.set(-1.08, 0.35, -0.35);
+      lWing.rotation.z = 0.45;
+      const rWing = new THREE.Mesh(wingGeo, accentMat);
+      rWing.position.set(1.08, 0.35, -0.35);
+      rWing.rotation.z = -0.45;
+      ornament.add(halo, lWing, rWing);
     }
 
     // Small hovering cyber torso + floating hands

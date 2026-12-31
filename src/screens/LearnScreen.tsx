@@ -9,6 +9,7 @@ import {
   Gamepad2,
   Layers,
   Lightbulb,
+  Music2,
   Palette,
   RefreshCw,
   RotateCw,
@@ -27,6 +28,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { MemberProfileModal } from '../components/MemberProfileModal';
 import { MemberBadgeChips } from '../components/DeveloperBadge';
+import { BandMusicStudio } from '../components/BandMusicStudio';
 import { CreativeStudio } from '../components/CreativeStudio';
 import { EduGamesHub } from '../components/EduGamesHub';
 import { RewardsShopPanel } from '../components/RewardsShopPanel';
@@ -43,11 +45,12 @@ import {
   recordSeenQuizStems,
   type QuizQuestion,
 } from '../lib/quizBank';
-import type { ClassMember, FeedPost, UserProfile } from '../lib/types';
+import type { Chat, ClassMember, FeedPost, UserProfile } from '../lib/types';
 
 interface LearnScreenProps {
   members: ClassMember[];
   posts: FeedPost[];
+  chats?: Chat[];
   onStartDmWith?: (uid: string) => void;
   onOpenAiBuddy?: () => void;
 }
@@ -59,9 +62,9 @@ interface Flashcard {
   tip: string;
 }
 
-type LearnSubTab = 'quizzes' | 'games' | 'flashcards' | 'studio' | 'toolkit' | 'shop' | 'leaderboard';
+type LearnSubTab = 'quizzes' | 'games' | 'flashcards' | 'music' | 'studio' | 'toolkit' | 'shop' | 'leaderboard';
 
-export function LearnScreen({ members, posts, onStartDmWith, onOpenAiBuddy }: LearnScreenProps) {
+export function LearnScreen({ members, posts, chats = [], onStartDmWith, onOpenAiBuddy }: LearnScreenProps) {
   const { profile, privateData, awardXpAndCoins, consumeQuizHint, toggleBlockUser } = useAuth();
   const uid = profile?.uid ?? '';
   const classId = profile?.classId ?? '';
@@ -69,7 +72,18 @@ export function LearnScreen({ members, posts, onStartDmWith, onOpenAiBuddy }: Le
   const quizHints = privateData?.quizHints ?? 0;
   const boostActive = (privateData?.xpBoostUntilMs ?? 0) > Date.now();
 
-  const [subTab, setSubTab] = useState<LearnSubTab>('quizzes');
+  const [subTab, setSubTab] = useState<LearnSubTab>(() => {
+    try {
+      const requested = window.sessionStorage.getItem('madss_learn_subtab') as LearnSubTab | null;
+      if (requested) {
+        window.sessionStorage.removeItem('madss_learn_subtab');
+        return requested;
+      }
+    } catch {
+      // ignore
+    }
+    return 'quizzes';
+  });
 
   // ---------- Quiz State ----------
   const [quizSubject, setQuizSubject] = useState<string>('Science');
@@ -411,6 +425,7 @@ export function LearnScreen({ members, posts, onStartDmWith, onOpenAiBuddy }: Le
             [
               { id: 'quizzes', label: 'Quizzes', icon: Award },
               { id: 'games', label: 'Games', icon: Gamepad2 },
+              { id: 'music', label: 'Music', icon: Music2 },
               { id: 'flashcards', label: 'Cards', icon: Layers },
               { id: 'studio', label: 'Studio', icon: Palette },
               { id: 'toolkit', label: 'Toolkit', icon: Wrench },
@@ -974,6 +989,11 @@ export function LearnScreen({ members, posts, onStartDmWith, onOpenAiBuddy }: Le
 
       {/* ---------- EDUCATIONAL GAMES TAB ---------- */}
       {subTab === 'games' && <EduGamesHub members={members} />}
+
+      {/* ---------- BANDLAB-STYLE MUSIC STUDIO TAB ---------- */}
+      {subTab === 'music' && (
+        <BandMusicStudio members={members} chats={chats} onStartDmWith={onStartDmWith} />
+      )}
 
       {/* ---------- CREATIVE STUDIO TAB (Poster PNG + Motion Clip WebM) ---------- */}
       {subTab === 'studio' && <CreativeStudio grade={quizGrade} />}

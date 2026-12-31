@@ -87,9 +87,6 @@ type NeoTab = 'chat' | 'image' | 'video';
 
 const AI_PERSONAS = [
   { id: 'chill', label: 'Real Friend', emoji: '🤝' },
-  { id: 'executive', label: 'Executive', emoji: '💼' },
-  { id: 'researcher', label: 'Analyst', emoji: '🔬' },
-  { id: 'architect', label: 'Architect', emoji: '🏗️' },
   { id: 'creative', label: 'Creative', emoji: '✨' },
   { id: 'bestie', label: 'Bestie', emoji: '😊' },
   { id: 'coach', label: 'Coach', emoji: '🧭' },
@@ -1102,7 +1099,7 @@ export function AiBuddyScreen({
                     )}
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    Executive-grade clarity &amp; warm human voice · 3 free images &amp; 3 videos daily
+                    Instant answers &amp; warm live voice · 3 free images &amp; 3 videos daily
                   </p>
                 </div>
               </div>
@@ -1395,7 +1392,7 @@ export function AiBuddyScreen({
             <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5 bg-white dark:bg-slate-900">
               <div className="flex items-center gap-1.5 overflow-x-auto">
                 {[
-                  { label: 'Executive Brief', prompt: 'Give me a crisp executive brief with key takeaways and action steps on: ' },
+                  { label: 'Quick Summary', prompt: 'Give me a crisp summary with key takeaways and action steps on: ' },
                   { label: 'Deep Analysis', prompt: 'Break this down with pros, cons, risks, and hidden tradeoffs: ' },
                   { label: 'Polish & Rewrite', prompt: 'Rewrite this to sound crisp, confident, and polished while keeping my voice: ' },
                   { label: 'Code Review', prompt: 'Review this code for bugs, edge cases, performance, and cleaner structure:\n' },
@@ -1432,7 +1429,7 @@ export function AiBuddyScreen({
           ) : !busy && messages[messages.length - 1]?.role === 'assistant' && !messages[messages.length - 1]?.error ? (
             <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2 overflow-x-auto bg-white dark:bg-slate-900">
               {[
-                'Executive summary in 3 bullets',
+                'Summarize in 3 crisp bullets',
                 'Explain that even simpler',
                 'Give me a real-life example',
                 'Critique & make this stronger',

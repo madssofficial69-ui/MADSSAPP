@@ -1,13 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Brain, Check, Play, Search, Send, Users, X } from 'lucide-react';
+import { Brain, CarFront, Check, Play, Search, Send, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
   LIVE_GAMES_META,
   useGameInvites,
   type GameInviteDoc,
+  type LiveGameId,
 } from '../contexts/GameInviteContext';
-import { isMemberOnline, type ClassMember } from '../lib/types';
+import { formatRoleLabel, getSectionOption, isMemberOnline, type ClassMember } from '../lib/types';
 import { AvatarBadge } from './AvatarBadge';
 
 interface LiveMultiplayerModalProps {
@@ -19,18 +20,31 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
   const { profile } = useAuth();
   const { inviteModal, sendInvite, launchLiveMatch, outgoingInvites } = useGameInvites();
 
+  const [selectedGameId, setSelectedGameId] = useState<LiveGameId>(
+    inviteModal.presetGameId === 'racing3d' ? 'racing3d' : 'quizarena'
+  );
   const [search, setSearch] = useState('');
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [sentInvite, setSentInvite] = useState<GameInviteDoc | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const meta = LIVE_GAMES_META.quizarena;
+  useEffect(() => {
+    setSelectedGameId(inviteModal.presetGameId === 'racing3d' ? 'racing3d' : 'quizarena');
+  }, [inviteModal.presetGameId]);
+
+  const meta = LIVE_GAMES_META[selectedGameId];
 
   const candidates = useMemo(() => {
     const q = search.trim().toLowerCase();
     return members
       .filter((m) => m.uid !== profile?.uid)
-      .filter((m) => !q || m.displayName.toLowerCase().includes(q) || m.uid.toLowerCase().includes(q))
+      .filter(
+        (m) =>
+          !q ||
+          m.displayName.toLowerCase().includes(q) ||
+          m.uid.toLowerCase().includes(q) ||
+          (m.section || '').toLowerCase().includes(q)
+      )
       .sort((a, b) => Number(isMemberOnline(b)) - Number(isMemberOnline(a)));
   }, [members, profile?.uid, search]);
 
@@ -41,7 +55,7 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
       const inv = await sendInvite({
         toUid: targetUid,
         toName: targetName,
-        gameId: 'quizarena',
+        gameId: selectedGameId,
         roomId: inviteModal.presetRoomId,
       });
       if (inv) setSentInvite(inv);
@@ -76,10 +90,10 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
             </div>
             <div>
               <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                Invite Classmates to Study Match
+                Invite Friends to Live Match
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Real-time educational trivia duel · Up to 20 students
+                Same-server 3D Car Racing or Live Quiz Arena
               </p>
             </div>
           </div>
@@ -94,9 +108,42 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto">
+          {!inviteModal.presetRoomId && (
+            <div className="grid grid-cols-2 gap-2">
+              {(['racing3d', 'quizarena'] as LiveGameId[]).map((gid) => {
+                const active = selectedGameId === gid;
+                const Icon = gid === 'racing3d' ? CarFront : Brain;
+                return (
+                  <button
+                    key={gid}
+                    type="button"
+                    onClick={() => {
+                      setSelectedGameId(gid);
+                      setSentInvite(null);
+                    }}
+                    className={`rounded-xl px-3 py-2.5 border text-left flex items-center gap-2 transition-colors ${
+                      active
+                        ? 'bg-blue-700 text-white border-blue-600'
+                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="text-xs font-bold truncate">
+                      {gid === 'racing3d' ? '3D Car Racing' : 'Quiz Arena'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="rounded-xl p-3.5 border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-slate-800 flex items-start gap-3">
             <div className="h-9 w-9 rounded-lg bg-blue-700 text-white flex items-center justify-center shrink-0">
-              <Brain className="h-5 w-5" />
+              {selectedGameId === 'racing3d' ? (
+                <CarFront className="h-5 w-5" />
+              ) : (
+                <Brain className="h-5 w-5" />
+              )}
             </div>
             <div>
               <p className="font-bold text-sm text-slate-900 dark:text-white">{meta.title}</p>
@@ -135,14 +182,14 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
               <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 text-xs font-bold">
                 <Check className="h-4 w-4" />
                 {liveAcceptedMatch?.status === 'accepted'
-                  ? `${sentInvite.toName} accepted. Join the quiz room now.`
+                  ? `${sentInvite.toName} accepted. Join the room now.`
                   : `Invite sent to ${sentInvite.toName}. Waiting for response...`}
               </div>
               <button
                 type="button"
                 onClick={() =>
                   launchLiveMatch({
-                    gameId: 'quizarena',
+                    gameId: sentInvite.gameId,
                     roomId: sentInvite.roomId,
                     gameTitle: sentInvite.gameTitle,
                     partnerName: sentInvite.toName,
@@ -168,7 +215,7 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search classmates by name..."
+                placeholder="Search classmates by name or section..."
                 className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:border-blue-600"
               />
             </div>
@@ -182,6 +229,7 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
                 candidates.map((m) => {
                   const online = isMemberOnline(m);
                   const sent = sentInvite?.toUid === m.uid;
+                  const sec = m.section ? getSectionOption(m.section) : null;
                   return (
                     <div
                       key={m.uid}
@@ -199,7 +247,8 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
                             {m.displayName}
                           </p>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {online ? 'Online' : 'Offline'} · {m.role === 'teacher' ? 'Teacher' : 'Student'}
+                            {online ? 'Online' : 'Offline'} · {formatRoleLabel(m.role)}
+                            {sec ? ` · ${sec.label}` : ''}
                           </p>
                         </div>
                       </div>

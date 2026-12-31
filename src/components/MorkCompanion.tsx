@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Coins,
   Compass,
   FlaskConical,
-  Lock,
   MessageCircle,
   Minimize2,
   Send,
@@ -11,13 +11,24 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { playMorkDizzy, playMorkGiggle, playSwitch, playTap } from '../lib/sounds';
+import { useAuth } from '../contexts/AuthContext';
+import { formatCoins } from '../lib/rewards';
+import {
+  playCoin,
+  playMorkDizzy,
+  playMorkGiggle,
+  playSuccessFanfare,
+  playSwitch,
+  playTap,
+} from '../lib/sounds';
 import { speakClean, stopSpeech } from '../lib/speech';
 import {
   getMorkBuddy,
+  isValidMorkId,
   MORK_BUDDIES,
   Mork3DBuddyCanvas,
   type MorkBuddyId,
+  type MorkBuddyRarity,
   type MorkFeeling,
 } from './Mork3DBuddyCanvas';
 
@@ -101,6 +112,7 @@ export function MorkCompanion({
   onNavigateTab,
   onOpenFullGuide,
 }: MorkCompanionProps) {
+  const { profile, privateData, isAdmin, purchaseShopItem, equipCosmetic } = useAuth();
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [feeling, setFeeling] = useState<MorkFeeling>('idle');
@@ -108,15 +120,19 @@ export function MorkCompanion({
   const [question, setQuestion] = useState('');
   const [reply, setReply] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [buddyBusyId, setBuddyBusyId] = useState<string | null>(null);
+  const [buddyMsg, setBuddyMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [speaking, setSpeaking] = useState(false);
   const [reactionTag, setReactionTag] = useState<string | null>(null);
-  const [dockSide, setDockSide] = useState<'right' | 'left'>('right');
-  const [yOffset, setYOffset] = useState(0);
+  const [pos, setPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [buddySearch, setBuddySearch] = useState('');
+  const [buddyRarity, setBuddyRarity] = useState<'all' | MorkBuddyRarity>('all');
+  const [buddyPage, setBuddyPage] = useState(1);
   const [selectedBuddy, setSelectedBuddy] = useState<MorkBuddyId>(() => {
     try {
       const saved = localStorage.getItem(BUDDY_STORAGE_KEY);
-      if (saved && MORK_BUDDIES.some((b) => b.id === saved)) {
-        return saved as MorkBuddyId;
+      if (saved && isValidMorkId(saved)) {
+        return saved;
       }
     } catch {
       // ignore
@@ -124,10 +140,11 @@ export function MorkCompanion({
     return 'neko';
   });
 
-  const dragRef = useRef<{ active: boolean; startY: number; startX: number; origY: number; moved: boolean }>({
+  const dragRef = useRef<{ active: boolean; startY: number; startX: number; origX: number; origY: number; moved: boolean }>({
     active: false,
     startY: 0,
     startX: 0,
+    origX: 0,
     origY: 0,
     moved: false,
   });
@@ -138,8 +155,13 @@ export function MorkCompanion({
     lastTrigger: 0,
   });
 
-  const activeBuddy = getMorkBuddy(selectedBuddy);
-  const effectiveBuddyId: MorkBuddyId = userLevel >= activeBuddy.minLevel ? activeBuddy.id : 'neko';
+  const unlockedSet = new Set(privateData?.unlockedItems ?? []);
+  const isBuddyUnlocked = (id: MorkBuddyId) =>
+    id === 'neko' || isAdmin || unlockedSet.has(`mork-${id}`) || profile?.equippedMork === id;
+
+  const preferredId = (profile?.equippedMork || selectedBuddy) as MorkBuddyId;
+  const effectiveBuddyId: MorkBuddyId = isBuddyUnlocked(preferredId) ? preferredId : 'neko';
+  const activeBuddy = getMorkBuddy(effectiveBuddyId);
   const info = TAB_GUIDE_TIPS[activeTab] ?? DEFAULT_TIP;
 
   const showReaction = (nextFeeling: MorkFeeling, ms = 1800) => {
@@ -272,7 +294,8 @@ export function MorkCompanion({
       active: true,
       startY: e.clientY,
       startX: e.clientX,
-      origY: yOffset,
+      origX: pos.x,
+      origY: pos.y,
       moved: false,
     };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -280,24 +303,21 @@ export function MorkCompanion({
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (!dragRef.current.active) return;
-    const dy = e.clientY - dragRef.current.startY;
     const dx = e.clientX - dragRef.current.startX;
-    if (Math.abs(dy) > 6 || Math.abs(dx) > 6) {
+    const dy = e.clientY - dragRef.current.startY;
+    if (Math.abs(dy) > 5 || Math.abs(dx) > 5) {
       dragRef.current.moved = true;
     }
-    setYOffset(Math.max(-280, Math.min(20, dragRef.current.origY + dy)));
+    setPos({
+      x: dragRef.current.origX + dx,
+      y: dragRef.current.origY + dy,
+    });
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
     if (!dragRef.current.active) return;
     dragRef.current.active = false;
-    const dx = e.clientX - dragRef.current.startX;
     if (dragRef.current.moved) {
-      if (e.clientX < window.innerWidth * 0.4 && Math.abs(dx) > 60) {
-        setDockSide('left');
-      } else if (e.clientX > window.innerWidth * 0.6 && Math.abs(dx) > 60) {
-        setDockSide('right');
-      }
       return;
     }
     playMorkGiggle();
@@ -310,20 +330,42 @@ export function MorkCompanion({
     }
   };
 
-  const selectBuddy = (id: MorkBuddyId) => {
+  const selectOrBuyBuddy = async (id: MorkBuddyId) => {
     const def = getMorkBuddy(id);
-    if (userLevel < def.minLevel) {
-      playTap();
+    setBuddyMsg(null);
+    if (isBuddyUnlocked(id)) {
+      playSwitch();
+      setSelectedBuddy(id);
+      try {
+        localStorage.setItem(BUDDY_STORAGE_KEY, id);
+      } catch {
+        // ignore
+      }
+      if (profile) {
+        void equipCosmetic('mork', id);
+      }
+      showReaction('excited', 1600);
+      setBuddyMsg({ ok: true, text: `${def.name} equipped!` });
       return;
     }
-    playSwitch();
-    setSelectedBuddy(id);
-    try {
-      localStorage.setItem(BUDDY_STORAGE_KEY, id);
-    } catch {
-      // ignore
+
+    setBuddyBusyId(id);
+    const res = await purchaseShopItem(`mork-${id}`);
+    setBuddyBusyId(null);
+    if (res.ok) {
+      playCoin();
+      playSuccessFanfare();
+      setSelectedBuddy(id);
+      try {
+        localStorage.setItem(BUDDY_STORAGE_KEY, id);
+      } catch {
+        // ignore
+      }
+      showReaction('excited', 1800);
+    } else {
+      playTap();
     }
-    showReaction('excited', 1600);
+    setBuddyMsg({ ok: res.ok, text: res.message });
   };
 
   if (minimized) {
@@ -337,9 +379,7 @@ export function MorkCompanion({
         }}
         title="Summon 3D Mork Buddy"
         aria-label="Summon 3D Mork Buddy"
-        className={`fixed bottom-20 lg:bottom-5 z-40 h-12 w-12 rounded-full bg-gradient-to-br ${activeBuddy.swatch} text-white shadow-xl flex items-center justify-center hover:scale-110 transition-transform ${
-          dockSide === 'right' ? 'right-3 lg:right-5' : 'left-3 lg:left-72'
-        }`}
+        className={`fixed bottom-20 right-5 lg:bottom-5 lg:right-5 z-40 h-12 w-12 rounded-full bg-gradient-to-br ${activeBuddy.swatch} text-white shadow-xl flex items-center justify-center hover:scale-110 transition-transform`}
       >
         <Sparkles className="h-5 w-5" />
       </button>
@@ -348,10 +388,8 @@ export function MorkCompanion({
 
   return (
     <div
-      style={{ transform: `translate3d(0, ${yOffset}px, 0)` }}
-      className={`fixed bottom-20 lg:bottom-5 z-40 flex flex-col gap-2 ${
-        dockSide === 'right' ? 'right-3 lg:right-5 items-end' : 'left-3 lg:left-72 items-start'
-      }`}
+      style={{ transform: `translate3d(${pos.x}px, ${pos.y}px, 0)` }}
+      className="fixed bottom-20 right-5 lg:bottom-5 lg:right-5 z-40 flex flex-col gap-2 items-end"
     >
       {open && (
         <div className="w-[min(332px,calc(100vw-24px))] rounded-3xl bg-white dark:bg-[#0d1424] border border-slate-200 dark:border-cyan-500/35 shadow-2xl overflow-hidden text-slate-900 dark:text-slate-100">
@@ -420,7 +458,7 @@ export function MorkCompanion({
                   : 'text-slate-500'
               }`}
             >
-              3D Buddies ({MORK_BUDDIES.filter((b) => userLevel >= b.minLevel).length}/{MORK_BUDDIES.length})
+              3D Buddies ({MORK_BUDDIES.filter((b) => isBuddyUnlocked(b.id)).length}/{MORK_BUDDIES.length})
             </button>
           </div>
 
@@ -506,43 +544,142 @@ export function MorkCompanion({
               </form>
             </div>
           ) : (
-            <div className="p-3 grid grid-cols-2 gap-2 max-h-64 overflow-y-auto">
-              {MORK_BUDDIES.map((b) => {
-                const unlocked = userLevel >= b.minLevel;
-                const active = effectiveBuddyId === b.id;
-                return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => selectBuddy(b.id)}
-                    className={`rounded-2xl p-2.5 text-left border transition-all ${
-                      active
-                        ? 'border-cyan-400 bg-cyan-50/70 dark:bg-cyan-950/40 shadow-sm'
-                        : unlocked
-                          ? 'border-slate-200 dark:border-slate-800 hover:border-cyan-400/60 bg-slate-50/70 dark:bg-slate-950/50'
-                          : 'border-slate-200/70 dark:border-slate-800/70 opacity-60 cursor-not-allowed'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className={`h-8 w-8 rounded-xl bg-gradient-to-br ${b.swatch} flex items-center justify-center text-base shadow-sm`}>
-                        {b.emoji}
+            (() => {
+              const bq = buddySearch.trim().toLowerCase();
+              const filtered = MORK_BUDDIES.filter((b) => {
+                if (buddyRarity !== 'all' && b.rarity !== buddyRarity) return false;
+                if (bq && !`${b.name} ${b.tagline} ${b.earStyle}`.toLowerCase().includes(bq)) return false;
+                return true;
+              });
+              const pageSize = 12;
+              const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+              const safePage = Math.min(buddyPage, totalPages);
+              const slice = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+              return (
+                <div className="p-3 space-y-2">
+                  <div className="flex items-center justify-between rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 px-2.5 py-1.5 text-[11px] font-bold">
+                    <span className="text-slate-600 dark:text-slate-300">
+                      {MORK_BUDDIES.length} 3D Buddies
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
+                      <Coins className="h-3.5 w-3.5" />
+                      {formatCoins(profile?.coins ?? 0, isAdmin)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={buddySearch}
+                      onChange={(e) => {
+                        setBuddySearch(e.target.value);
+                        setBuddyPage(1);
+                      }}
+                      placeholder={`Search ${MORK_BUDDIES.length} buddies...`}
+                      className="flex-1 min-w-0 h-8 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-2.5 text-[11px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500"
+                    />
+                    <select
+                      value={buddyRarity}
+                      onChange={(e) => {
+                        setBuddyRarity(e.target.value as 'all' | MorkBuddyRarity);
+                        setBuddyPage(1);
+                      }}
+                      aria-label="Filter buddies by rarity"
+                      className="h-8 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-2 text-[11px] font-bold text-slate-700 dark:text-slate-200"
+                    >
+                      <option value="all">All</option>
+                      <option value="common">Common</option>
+                      <option value="rare">Rare</option>
+                      <option value="epic">Epic</option>
+                      <option value="legendary">Legendary</option>
+                    </select>
+                  </div>
+
+                  {buddyMsg && (
+                    <p
+                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${
+                        buddyMsg.ok
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {buddyMsg.text}
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-0.5">
+                    {slice.map((b) => {
+                      const unlocked = isBuddyUnlocked(b.id);
+                      const active = effectiveBuddyId === b.id;
+                      const canAfford = isAdmin || (profile?.coins ?? 0) >= b.price;
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          disabled={buddyBusyId === b.id}
+                          onClick={() => void selectOrBuyBuddy(b.id)}
+                          className={`rounded-2xl p-2 text-left border transition-colors ${
+                            active
+                              ? 'border-cyan-400 bg-cyan-50/70 dark:bg-cyan-950/40 shadow-sm'
+                              : unlocked
+                                ? 'border-slate-200 dark:border-slate-800 hover:border-cyan-400/60 bg-slate-50/70 dark:bg-slate-950/50'
+                                : canAfford
+                                  ? 'border-amber-300/80 dark:border-amber-700/60 bg-amber-50/30 dark:bg-amber-950/20 hover:border-amber-400'
+                                  : 'border-slate-200/70 dark:border-slate-800/70 opacity-75'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className={`h-7 w-7 rounded-xl bg-gradient-to-br ${b.swatch} flex items-center justify-center text-sm shadow-sm`}>
+                              {b.emoji}
+                            </span>
+                            {!unlocked ? (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-400/25 text-amber-800 dark:text-amber-200 px-1.5 py-0.5 text-[9px] font-extrabold">
+                                <Coins className="h-2.5 w-2.5" /> {b.price}
+                              </span>
+                            ) : active ? (
+                              <span className="rounded-full bg-cyan-500 text-white px-1.5 py-0.5 text-[9px] font-bold">
+                                Active
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 text-[9px] font-bold">
+                                Equip
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-[10.5px] font-extrabold truncate">{b.name}</p>
+                          <p className="text-[9.5px] text-slate-500 truncate">{b.tagline}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {totalPages > 1 && (
+                    <div className="flex items-center justify-between pt-1 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setBuddyPage((p) => Math.max(1, p - 1))}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40"
+                      >
+                        Prev
+                      </button>
+                      <span className="text-slate-500 tabular-nums">
+                        Page {safePage} / {totalPages} ({filtered.length})
                       </span>
-                      {!unlocked ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 text-[9.5px] font-bold">
-                          <Lock className="h-2.5 w-2.5" /> Lv.{b.minLevel}
-                        </span>
-                      ) : active ? (
-                        <span className="rounded-full bg-cyan-500 text-white px-1.5 py-0.5 text-[9.5px] font-bold">
-                          Active
-                        </span>
-                      ) : null}
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setBuddyPage((p) => Math.min(totalPages, p + 1))}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40"
+                      >
+                        Next
+                      </button>
                     </div>
-                    <p className="mt-1.5 text-[11px] font-extrabold truncate">{b.name}</p>
-                    <p className="text-[10px] text-slate-500 truncate">{b.tagline}</p>
-                  </button>
-                );
-              })}
-            </div>
+                  )}
+                </div>
+              );
+            })()
           )}
 
           <button

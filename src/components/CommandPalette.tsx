@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bot,
-  Box,
   Building2,
   CalendarDays,
   Clapperboard,
@@ -20,24 +19,30 @@ import {
   Images,
   MessageCircle,
   Moon,
+  Music2,
   Search,
   Settings,
+  ShieldCheck,
   Sun,
   Swords,
   Target,
+  User,
   Volume2,
   VolumeX,
   Wallet,
   X,
 } from 'lucide-react';
+import { AvatarBadge } from './AvatarBadge';
+import { formatRoleLabel, getSectionOption, isMemberOnline, type ClassMember } from '../lib/types';
 import { playSwitch, playTap } from '../lib/sounds';
 
 export interface CommandItem {
   id: string;
   label: string;
   desc: string;
-  category: 'Navigate' | 'Create & Play' | 'Quick Action';
+  category: 'Account' | 'Navigate' | 'Create & Play' | 'Quick Action';
   icon: React.ComponentType<{ className?: string }>;
+  member?: ClassMember;
   keywords?: string;
   run: () => void;
 }
@@ -51,6 +56,10 @@ interface CommandPaletteProps {
   soundOn: boolean;
   onToggleSound: () => void;
   onOpenGuide: () => void;
+  members?: ClassMember[];
+  currentUid?: string;
+  blockedIds?: string[];
+  onStartDmWith?: (uid: string) => void;
 }
 
 export function CommandPalette({
@@ -62,29 +71,52 @@ export function CommandPalette({
   soundOn,
   onToggleSound,
   onOpenGuide,
+  members = [],
+  currentUid = '',
+  blockedIds = [],
+  onStartDmWith,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const items = useMemo<CommandItem[]>(() => {
+  const featureItems = useMemo<CommandItem[]>(() => {
     const go = (tab: string) => () => {
       playSwitch();
       onNavigate(tab);
       onClose();
     };
     return [
-      { id: 'home', label: 'Home', desc: 'Daily overview, streaks & missions', category: 'Navigate', icon: Home, run: go('home') },
+      { id: 'home', label: 'Home', desc: 'Daily overview, countdown & missions', category: 'Navigate', icon: Home, run: go('home') },
+      { id: 'search', label: 'Account Directory & Search', desc: 'Browse all classmate & teacher accounts', category: 'Navigate', icon: User, keywords: 'accounts users profile friends directory people', run: go('search') },
       { id: 'schoolwork', label: 'School Work', desc: 'Homework tasks & class announcements', category: 'Navigate', icon: GraduationCap, keywords: 'homework announcements class tasks', run: go('schoolwork') },
       { id: 'lab', label: 'Science LAB', desc: 'Interactive Physics, Chemistry & Biology lab', category: 'Navigate', icon: FlaskConical, keywords: 'physics chemistry biology science periodic dna microscope circuit', run: go('lab') },
-      { id: 'ai', label: 'Mork AI', desc: 'Your interactive companion, chat & voice', category: 'Navigate', icon: Bot, keywords: 'assistant talk mork ai', run: go('ai') },
+      { id: 'ai', label: 'Mork AI', desc: 'Your interactive companion, chat & voice', category: 'Navigate', icon: Bot, keywords: 'assistant talk mork ai image video', run: go('ai') },
       { id: 'chats', label: 'Chats & Calls', desc: 'Messages, voice & video calls', category: 'Navigate', icon: MessageCircle, keywords: 'dm message phone', run: go('chats') },
       { id: 'feed', label: 'Feed & Stories', desc: 'Posts, updates & stories', category: 'Navigate', icon: Compass, run: go('feed') },
-      { id: 'learn', label: 'Learn & Games', desc: 'Unique arcade, classic, 2P & quiz games', category: 'Navigate', icon: Gamepad2, keywords: 'games arcade classic chess', run: go('learn') },
+      { id: 'learn', label: 'Learn, Music Studio & Games', desc: 'Quizzes, BandLab-style Music Studio, arcade & shop', category: 'Navigate', icon: Gamepad2, keywords: 'games arcade classic chess music studio daw beats', run: go('learn') },
+      {
+        id: 'music-jump',
+        label: 'Music Studio (BandLab Style)',
+        desc: 'Create multi-track beats & send to Tape, Feed or Chats',
+        category: 'Create & Play',
+        icon: Music2,
+        keywords: 'music studio beat maker sequencer daw audio track',
+        run: () => {
+          try {
+            window.sessionStorage.setItem('madss_learn_subtab', 'music');
+          } catch {
+            // ignore
+          }
+          playSwitch();
+          onNavigate('learn');
+          onClose();
+        },
+      },
       { id: 'gallery', label: 'My Gallery Vault', desc: 'Your posts, stories, tapes, videos & studio art', category: 'Navigate', icon: Images, keywords: 'photos media saved archive', run: go('gallery') },
       { id: 'futurelab', label: 'Coach & Focus Studio', desc: 'Study coach, focus timer & cheat-sheets', category: 'Create & Play', icon: GraduationCap, keywords: 'coach focus timer cheat sheets', run: go('futurelab') },
       { id: 'habits', label: 'Focus & Habits', desc: 'Daily streaks, timer & breathing', category: 'Create & Play', icon: Target, keywords: 'pomodoro focus meditate', run: go('habits') },
-      { id: 'tape', label: 'Tape', desc: 'Short vertical videos (1m)', category: 'Create & Play', icon: Clapperboard, run: go('tape') },
+      { id: 'tape', label: 'Tape (Reels)', desc: 'Short vertical videos & music clips', category: 'Create & Play', icon: Clapperboard, keywords: 'reels shorts music', run: go('tape') },
       { id: 'video', label: 'Video', desc: 'Full lessons & talks (30m)', category: 'Create & Play', icon: Film, run: go('video') },
       { id: 'podcasts', label: 'Audio Briefs', desc: '2-host voice explainers', category: 'Create & Play', icon: Headphones, run: go('podcasts') },
       { id: 'runner', label: 'Study Sprint (Offline)', desc: 'Offline flashcards & rapid math practice', category: 'Create & Play', icon: Gamepad2, run: go('runner') },
@@ -96,7 +128,7 @@ export function CommandPalette({
       { id: 'wallet', label: 'Wallet', desc: 'Track spending & savings', category: 'Navigate', icon: Wallet, run: go('wallet') },
       { id: 'health', label: 'Health', desc: 'Water, sleep & mood log', category: 'Navigate', icon: HeartPulse, run: go('health') },
       { id: 'history', label: 'History', desc: 'Past Mork chats & activity', category: 'Navigate', icon: History, run: go('history') },
-      { id: 'settings', label: 'Settings', desc: 'Permissions, PIN & sound packs', category: 'Navigate', icon: Settings, run: go('settings') },
+      { id: 'settings', label: 'Settings', desc: 'Searchable preferences, permissions & sound packs', category: 'Navigate', icon: Settings, keywords: 'preferences theme sound privacy permissions', run: go('settings') },
       {
         id: 'theme',
         label: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
@@ -138,17 +170,63 @@ export function CommandPalette({
     ];
   }, [isDark, soundOn, onNavigate, onClose, onToggleTheme, onToggleSound, onOpenGuide]);
 
+  const blockedSet = useMemo(() => new Set(blockedIds), [blockedIds]);
+
+  const accountItems = useMemo<CommandItem[]>(() => {
+    const q = query.trim().toLowerCase();
+    const visibleMembers = members.filter((m) => {
+      if (blockedSet.has(m.uid)) return false;
+      if (!q) return !m.isPrivate || m.uid === currentUid;
+      const id = m.uid.toLowerCase();
+      const exactIdMatch = id === q || (q.length >= 6 && id.startsWith(q));
+      if (m.isPrivate && m.uid !== currentUid) return exactIdMatch;
+      return (
+        m.displayName.toLowerCase().includes(q) ||
+        id.includes(q) ||
+        (m.favoriteSubject ?? '').toLowerCase().includes(q) ||
+        m.role.toLowerCase().includes(q) ||
+        (m.bio ?? '').toLowerCase().includes(q)
+      );
+    });
+
+    const sorted = [...visibleMembers].sort(
+      (a, b) => Number(isMemberOnline(b)) - Number(isMemberOnline(a))
+    );
+
+    const limitCount = q ? 8 : 5;
+    return sorted.slice(0, limitCount).map((m) => ({
+      id: `member_${m.uid}`,
+      label: `${m.displayName}${m.uid === currentUid ? ' (You)' : ''}`,
+      desc: `${formatRoleLabel(m.role)}${m.section ? ` · ${getSectionOption(m.section).label}` : ''}${m.favoriteSubject ? ` · ${m.favoriteSubject}` : ''} · ID ${m.uid.slice(0, 8)}`,
+      category: 'Account',
+      icon: User,
+      member: m,
+      run: () => {
+        playTap();
+        if (m.uid !== currentUid && onStartDmWith) {
+          onStartDmWith(m.uid);
+        } else {
+          onNavigate('search');
+        }
+        onClose();
+      },
+    }));
+  }, [members, blockedSet, query, currentUid, onStartDmWith, onNavigate, onClose]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (i) =>
-        i.label.toLowerCase().includes(q) ||
-        i.desc.toLowerCase().includes(q) ||
-        (i.keywords && i.keywords.toLowerCase().includes(q)) ||
-        i.category.toLowerCase().includes(q)
-    );
-  }, [items, query]);
+    const matchedFeatures = !q
+      ? featureItems
+      : featureItems.filter(
+          (i) =>
+            i.label.toLowerCase().includes(q) ||
+            i.desc.toLowerCase().includes(q) ||
+            (i.keywords && i.keywords.toLowerCase().includes(q)) ||
+            i.category.toLowerCase().includes(q)
+        );
+    // Surface matching accounts first whenever a query is entered (and quick contacts when idle)
+    return q ? [...accountItems, ...matchedFeatures] : [...accountItems.slice(0, 3), ...matchedFeatures];
+  }, [featureItems, accountItems, query]);
 
   useEffect(() => {
     if (open) {
@@ -187,7 +265,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-[95] bg-slate-950/70 flex items-start justify-center pt-[12vh] px-4"
+      className="fixed inset-0 z-[95] bg-slate-950/70 flex items-start justify-center pt-[10vh] px-4"
       onClick={onClose}
     >
       <div
@@ -201,7 +279,7 @@ export function CommandPalette({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to any feature, game, or action…"
+            placeholder="Search accounts by name/ID, or jump to any feature…"
             className="flex-1 bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
           />
           <button
@@ -214,15 +292,16 @@ export function CommandPalette({
           </button>
         </div>
 
-        <div className="max-h-[55vh] overflow-y-auto p-2 space-y-0.5">
+        <div className="max-h-[58vh] overflow-y-auto p-2 space-y-0.5">
           {filtered.length === 0 ? (
             <p className="py-8 text-center text-xs text-slate-500">
-              No matching feature found for &ldquo;{query}&rdquo;.
+              No matching account or feature found for &ldquo;{query}&rdquo;.
             </p>
           ) : (
             filtered.map((item, idx) => {
               const Icon = item.icon;
               const active = idx === activeIdx;
+              const member = item.member;
               return (
                 <button
                   key={item.id}
@@ -235,21 +314,36 @@ export function CommandPalette({
                       : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                   }`}
                 >
-                  <div
-                    className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
-                      active
-                        ? 'bg-cyan-500 text-slate-950'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                  </div>
+                  {member ? (
+                    <AvatarBadge
+                      name={member.displayName}
+                      avatarId={member.avatarId}
+                      photoUrl={member.photoUrl}
+                      isOnline={member.uid === currentUid || isMemberOnline(member)}
+                      size="xs"
+                    />
+                  ) : (
+                    <div
+                      className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        active
+                          ? 'bg-cyan-500 text-slate-950'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold truncate">{item.label}</p>
+                    <p className="text-xs font-bold truncate flex items-center gap-1.5">
+                      <span className="truncate">{item.label}</span>
+                      {member?.role === 'teacher' && (
+                        <ShieldCheck className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                      )}
+                    </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{item.desc}</p>
                   </div>
                   <span className="hidden sm:inline text-[10px] font-medium text-slate-400">
-                    {item.category}
+                    {member ? (member.uid === currentUid ? 'Profile' : 'Message') : item.category}
                   </span>
                   {active && <ArrowRight className="h-3.5 w-3.5 text-cyan-500 shrink-0" />}
                 </button>
@@ -260,7 +354,16 @@ export function CommandPalette({
 
         <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-400 font-mono">
           <span>↑↓ Navigate · Enter Open</span>
-          <span>Esc Close</span>
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate('search');
+              onClose();
+            }}
+            className="text-cyan-600 dark:text-cyan-400 font-semibold hover:underline"
+          >
+            Browse All Accounts →
+          </button>
         </div>
       </div>
     </div>

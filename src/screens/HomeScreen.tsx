@@ -16,15 +16,18 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { AvatarPetWidget } from '../components/AvatarPetWidget';
 import { VerifiedBadge } from '../components/DeveloperBadge';
+import { NewYearCountdown } from '../components/NewYearCountdown';
 import {
   DEFAULT_HOME_CARD_ORDER,
   getDevicePrefs,
   subscribeDevicePrefs,
   type DevicePrefs,
 } from '../lib/devicePrefs';
-import { canModerate, formatCoins, getRankForXp } from '../lib/rewards';
+import { canModerate, formatCoins, getRankForXp, isNewYearDoubleXpWeek } from '../lib/rewards';
 import {
+  formatRoleLabel,
   getGreeting,
+  getSectionOption,
   getXpIntoCurrentLevel,
   type Announcement,
   type DailyMission,
@@ -72,7 +75,8 @@ export function HomeScreen({
   const level = profile?.level ?? 1;
   const xpProgress = getXpIntoCurrentLevel(xp);
   const rankInfo = getRankForXp(xp);
-  const boostActive = (privateData?.xpBoostUntilMs ?? 0) > Date.now();
+  const newYearBoost = isNewYearDoubleXpWeek();
+  const boostActive = newYearBoost || (privateData?.xpBoostUntilMs ?? 0) > Date.now();
 
   const missionsList = useMemo(
     () => [
@@ -141,11 +145,11 @@ export function HomeScreen({
     },
     {
       id: 'learn',
-      title: 'Edu Games & Quizzes',
-      subtitle: 'Math, science, logic & strategy games',
+      title: 'Music Studio, Games & Quizzes',
+      subtitle: 'BandLab-style beat DAW, arcade & subjects',
       icon: Box,
       accent: 'from-slate-700 to-slate-900',
-      badge: 'Study',
+      badge: 'Create',
     },
     {
       id: 'ai',
@@ -170,22 +174,26 @@ export function HomeScreen({
       >
         <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
           <div className="min-w-0">
-            <p className="text-xs sm:text-sm text-cyan-100/95 font-medium">
-              {classroom?.name
-                ? `${classroom.name} · ${profile?.grade} · Section ${profile?.section}`
-                : profile?.grade === 'School'
-                  ? 'MADSSLAB Community'
-                  : `${profile?.grade} · Section ${profile?.section}`}
-              {' · '}
-              {profile?.role === 'teacher' ? 'Teacher' : 'Student'}
-            </p>
+            <div className="text-xs sm:text-sm text-cyan-100/95 font-medium flex items-center gap-1.5 flex-wrap">
+              <span>{classroom?.name || 'MADSSAPP'}</span>
+              {(() => {
+                const sec = getSectionOption(profile?.section);
+                return (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white">
+                    <span className={`h-2 w-2 rounded-full ${sec.swatch}`} />
+                    {sec.label}
+                  </span>
+                );
+              })()}
+              <span>· {formatRoleLabel(profile?.role)}</span>
+            </div>
             <h1 className="mt-1 font-display text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2 flex-wrap">
               <span className="truncate">{getGreeting()}, {profile?.displayName}</span>
               {profile?.isDeveloper && <VerifiedBadge compact label />}
             </h1>
             <p className="mt-1.5 text-sm text-blue-100/90">
               {pendingHomeworkCount === 0
-                ? 'All caught up! Explore the Science LAB or challenge a classmate in 3D.'
+                ? 'All caught up! Open the Science LAB or race friends in 3D.'
                 : `${pendingHomeworkCount} homework ${pendingHomeworkCount === 1 ? 'task' : 'tasks'} ready inside School Work.`}
             </p>
           </div>
@@ -221,10 +229,9 @@ export function HomeScreen({
               <span>
                 Level {level} · {rankInfo.current.title}
               </span>
-              <span className="text-[10px] underline opacity-80 group-hover:opacity-100">View Breakdown</span>
               {boostActive && (
                 <span className="rounded-md bg-amber-400 text-slate-950 px-1.5 py-0.5 text-[10px] font-extrabold">
-                  2× XP
+                  {newYearBoost ? '🎉 2× New Year EXP' : '2× XP'}
                 </span>
               )}
             </span>
@@ -243,6 +250,7 @@ export function HomeScreen({
         </button>
       </section>
     ),
+    countdown: <NewYearCountdown key="countdown" />,
     quick: (
       <section key="quick" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {quickLaunch.map((item) => {

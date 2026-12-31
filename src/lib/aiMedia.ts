@@ -262,10 +262,10 @@ export async function renderStoryboardToWebm(
   }
   const dims =
     plan.aspectRatio === '16:9'
-      ? { w: 960, h: 540 }
+      ? { w: 854, h: 480 }
       : plan.aspectRatio === '9:16'
-        ? { w: 540, h: 960 }
-        : { w: 720, h: 720 };
+        ? { w: 480, h: 854 }
+        : { w: 640, h: 640 };
 
   const canvas = document.createElement('canvas');
   canvas.width = dims.w;
@@ -273,10 +273,11 @@ export async function renderStoryboardToWebm(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable.');
 
-  const totalSec = plan.scenes.reduce((acc, s) => acc + Math.max(2, s.durationSec || 3), 0);
-  const fps = 24;
+  const sceneDurations = plan.scenes.map((s) => Math.max(1.5, Math.min(2.5, s.durationSec || 2)));
+  const totalSec = sceneDurations.reduce((acc, d) => acc + d, 0);
+  const fps = 18;
   const stream = canvas.captureStream(fps);
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1_500_000 });
+  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1_100_000 });
   const chunks: BlobPart[] = [];
 
   recorder.ondataavailable = (e) => {
@@ -288,7 +289,7 @@ export async function renderStoryboardToWebm(
     recorder.onerror = () => reject(new Error('Failed to render video clip.'));
   });
 
-  recorder.start(120);
+  recorder.start(100);
 
   const startMs = performance.now();
   const totalMs = totalSec * 1000;
@@ -304,7 +305,7 @@ export async function renderStoryboardToWebm(
       let activeIdx = plan.scenes.length - 1;
       let localT = 1;
       for (let i = 0; i < plan.scenes.length; i++) {
-        const durMs = Math.max(2, plan.scenes[i].durationSec || 3) * 1000;
+        const durMs = sceneDurations[i] * 1000;
         if (elapsed <= cursorMs + durMs || i === plan.scenes.length - 1) {
           activeIdx = i;
           localT = Math.min(1, Math.max(0, (elapsed - cursorMs) / durMs));

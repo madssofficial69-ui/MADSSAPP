@@ -77,25 +77,11 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
-export function normalizeUsername(raw: string): string {
-  return raw.trim().toLowerCase();
-}
-
-export function isValidUsername(raw: string): boolean {
-  const clean = normalizeUsername(raw);
-  return /^[a-z0-9._-]{3,24}$/.test(clean);
-}
-
-export function usernameToInternalEmail(raw: string): string {
-  const clean = normalizeUsername(raw);
-  return `${clean}@madssapp.app`;
-}
-
 export function friendlyAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code ?? '';
   switch (code) {
     case 'auth/operation-not-allowed':
-      return 'Username/password sign-up is turned off right now. Please tap "Continue with Gmail (Google)" above — it is instant, verified, and keeps your ID unique.';
+      return 'Email/password sign-up is turned off right now. Please tap "Continue with Gmail (Google)" above.';
     case 'auth/popup-blocked':
       return 'Your browser blocked the Gmail popup. Allow popups for this site and tap "Continue with Gmail (Google)" again.';
     case 'auth/popup-closed-by-user':
@@ -104,13 +90,13 @@ export function friendlyAuthError(err: unknown): string {
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
-      return 'Incorrect username/email or password. If you signed up with Gmail, tap "Continue with Gmail (Google)" above.';
+      return 'Incorrect email or password. If you signed up with Gmail, tap "Continue with Gmail (Google)" above.';
     case 'auth/email-already-in-use':
-      return 'That username or email is already taken. Names/IDs cannot be copied — try logging in or choose a unique one.';
+      return 'That email address is already registered. Try logging in or reset your password.';
     case 'auth/weak-password':
       return 'Please choose a password with at least 6 characters.';
     case 'auth/invalid-email':
-      return 'Enter a valid Gmail address or 3–24 character username (letters, numbers, dots, hyphens, underscores).';
+      return 'Enter a valid email address (e.g. name@gmail.com).';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/network-request-failed':
