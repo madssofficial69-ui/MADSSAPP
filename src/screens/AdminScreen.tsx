@@ -166,7 +166,7 @@ export function AdminScreen({ members }: AdminScreenProps) {
         <ShieldAlert className="h-10 w-10 text-rose-500 mx-auto" />
         <h1 className="font-display text-xl font-extrabold">Admin Access Required</h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          This console is restricted to authorized MADSSAPP administrators.
+          This console is restricted to authorized MEHTAMEDIA administrators.
         </p>
       </div>
     );
@@ -313,7 +313,7 @@ export function AdminScreen({ members }: AdminScreenProps) {
             </div>
             <h1 className="font-display text-2xl font-extrabold tracking-tight flex items-center gap-2">
               <ShieldCheck className="h-6 w-6 text-amber-400" />
-              MADSSAPP Admin
+              MEHTAMEDIA Admin
             </h1>
             <p className="text-xs text-slate-300">
               Unlimited Coins active · Donate coins to anyone, ban/unban accounts &amp; manage live announcements.
@@ -646,7 +646,7 @@ export function AdminScreen({ members }: AdminScreenProps) {
             maxLength={300}
             value={config.announcementText}
             onChange={(e) => setConfig((c) => ({ ...c, announcementText: e.target.value }))}
-            placeholder="Write a message shown to all users at the top of MADSSAPP..."
+            placeholder="Write a message shown to all users at the top of MEHTAMEDIA..."
             className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
           />
 
