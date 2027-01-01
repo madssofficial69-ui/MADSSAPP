@@ -24,7 +24,7 @@ export interface DevicePrefs {
   defaultVoiceRate: number;
 }
 
-export const DEFAULT_HOME_CARD_ORDER = ['hero', 'countdown', 'missions', 'pet', 'quick', 'notices'];
+export const DEFAULT_HOME_CARD_ORDER = ['hero', 'countdown', 'missions', 'poll', 'pet', 'quick', 'notices'];
 
 const STORAGE_KEY = 'madss_device_prefs_v1';
 

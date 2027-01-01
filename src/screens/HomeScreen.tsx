@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { AvatarPetWidget } from '../components/AvatarPetWidget';
+import { DailyPollSection } from '../components/DailyPollSection';
 import { VerifiedBadge } from '../components/DeveloperBadge';
 import { NewYearCountdown } from '../components/NewYearCountdown';
 import {
@@ -400,6 +401,12 @@ export function HomeScreen({
           ))}
         </div>
       </section>
+    ),
+    poll: (
+      <DailyPollSection
+        key="poll"
+        onAskMork={onOpenTab ? (prompt) => onOpenTab('ai') : undefined}
+      />
     ),
   };
 

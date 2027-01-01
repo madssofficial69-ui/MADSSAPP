@@ -154,6 +154,14 @@ export function MorkCompanion({
     count: 0,
     lastTrigger: 0,
   });
+  const dragShakeRef = useRef<{ x: number; y: number; t: number; vx: number; reversals: number }>({
+    x: 0,
+    y: 0,
+    t: 0,
+    vx: 0,
+    reversals: 0,
+  });
+  const shakeIndexRef = useRef(0);
 
   const unlockedSet = new Set(privateData?.unlockedItems ?? []);
   const isBuddyUnlocked = (id: MorkBuddyId) =>
@@ -164,14 +172,38 @@ export function MorkCompanion({
   const activeBuddy = getMorkBuddy(effectiveBuddyId);
   const info = TAB_GUIDE_TIPS[activeTab] ?? DEFAULT_TIP;
 
-  const showReaction = (nextFeeling: MorkFeeling, ms = 1800) => {
+  const showReaction = (nextFeeling: MorkFeeling, ms = 1800, customLabel?: string) => {
     setFeeling(nextFeeling);
-    const label = FEELING_BUBBLE[nextFeeling] ?? null;
+    const label = customLabel ?? FEELING_BUBBLE[nextFeeling] ?? null;
     if (label) setReactionTag(label);
     window.setTimeout(() => {
       setReactionTag(null);
       setFeeling((curr) => (curr === nextFeeling ? 'idle' : curr));
     }, ms);
+  };
+
+  const SHAKE_EXPRESSIONS: Array<{ feeling: MorkFeeling; bubble: string; sound: 'dizzy' | 'giggle' }> = [
+    { feeling: 'dizzy', bubble: '💫 Whoa! So dizzy!', sound: 'dizzy' },
+    { feeling: 'excited', bubble: '✨ Wheeeee! Faster!', sound: 'giggle' },
+    { feeling: 'love', bubble: '💖 Aww ticklish hehe!', sound: 'giggle' },
+    { feeling: 'happy', bubble: '😄 Yay! Having so much fun!', sound: 'giggle' },
+    { feeling: 'dizzy', bubble: '🌀 Spinning around!', sound: 'dizzy' },
+    { feeling: 'excited', bubble: '🚀 Hyper turbo boost!', sound: 'giggle' },
+    { feeling: 'thinking', bubble: '😲 Wheee! Recalibrating!', sound: 'giggle' },
+  ];
+
+  const triggerShakeReaction = (customMs = 2200) => {
+    const now = Date.now();
+    if (now - lastShakeRef.current.lastTrigger < 900) return;
+    lastShakeRef.current.lastTrigger = now;
+    const expr = SHAKE_EXPRESSIONS[shakeIndexRef.current % SHAKE_EXPRESSIONS.length];
+    shakeIndexRef.current += 1;
+    if (expr.sound === 'dizzy') {
+      playMorkDizzy();
+    } else {
+      playMorkGiggle();
+    }
+    showReaction(expr.feeling, customMs, expr.bubble);
   };
 
   // React smoothly when tab changes
@@ -181,24 +213,16 @@ export function MorkCompanion({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
-  // Shake detection WITHOUT touching (fast cursor back-and-forth OR phone shake)
+  // Shake detection (cursor hover shake OR phone shake)
   useEffect(() => {
-    const triggerDizzy = () => {
-      const now = Date.now();
-      if (now - lastShakeRef.current.lastTrigger < 3200) return;
-      lastShakeRef.current.lastTrigger = now;
-      playMorkDizzy();
-      showReaction('dizzy', 2100);
-    };
-
     const onMove = (e: PointerEvent) => {
       const now = performance.now();
       const dx = e.clientX - lastShakeRef.current.x;
-      if (now - lastShakeRef.current.t < 240 && Math.abs(dx) > 75) {
+      if (now - lastShakeRef.current.t < 280 && Math.abs(dx) > 42) {
         lastShakeRef.current.count += 1;
-        if (lastShakeRef.current.count >= 4) {
+        if (lastShakeRef.current.count >= 2) {
           lastShakeRef.current.count = 0;
-          triggerDizzy();
+          triggerShakeReaction(2200);
         }
       } else if (now - lastShakeRef.current.t > 380) {
         lastShakeRef.current.count = 0;
@@ -211,7 +235,7 @@ export function MorkCompanion({
       const acc = e.accelerationIncludingGravity;
       if (!acc) return;
       const mag = Math.abs(acc.x ?? 0) + Math.abs(acc.y ?? 0) + Math.abs(acc.z ?? 0);
-      if (mag > 32) triggerDizzy();
+      if (mag > 24) triggerShakeReaction(2500);
     };
 
     window.addEventListener('pointermove', onMove, { passive: true });
@@ -298,6 +322,13 @@ export function MorkCompanion({
       origY: pos.y,
       moved: false,
     };
+    dragShakeRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      t: performance.now(),
+      vx: 0,
+      reversals: 0,
+    };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
 
@@ -312,6 +343,24 @@ export function MorkCompanion({
       x: dragRef.current.origX + dx,
       y: dragRef.current.origY + dy,
     });
+
+    // Detect fast back-and-forth shake while dragging buddy
+    const now = performance.now();
+    const dt = Math.max(1, now - dragShakeRef.current.t);
+    const vx = (e.clientX - dragShakeRef.current.x) / dt;
+    if (Math.abs(vx) > 0.35) {
+      if (Math.sign(vx) !== Math.sign(dragShakeRef.current.vx) && dragShakeRef.current.vx !== 0) {
+        dragShakeRef.current.reversals += 1;
+        if (dragShakeRef.current.reversals >= 2) {
+          dragShakeRef.current.reversals = 0;
+          triggerShakeReaction(2400);
+        }
+      }
+      dragShakeRef.current.vx = vx;
+    }
+    dragShakeRef.current.x = e.clientX;
+    dragShakeRef.current.y = e.clientY;
+    dragShakeRef.current.t = now;
   };
 
   const onPointerUp = (e: React.PointerEvent) => {

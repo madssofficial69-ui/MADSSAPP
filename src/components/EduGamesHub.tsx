@@ -20,6 +20,7 @@ import {
   Timer,
   TrendingUp,
   Trophy,
+  UserPlus,
   Users,
   Zap,
 } from 'lucide-react';
@@ -1366,42 +1367,66 @@ export function EduGamesHub({
               const best = readBest(item.id);
               const edu = getEduDomainForGame(item.title);
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
                   onClick={() => {
                     playStartGame();
                     setRewardBanner(null);
                     setActiveClassicId(item.id);
                   }}
-                  className="madss-card-lift rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 text-left hover:border-indigo-400 dark:hover:border-teal-500 transition-all space-y-2.5"
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      playStartGame();
+                      setRewardBanner(null);
+                      setActiveClassicId(item.id);
+                    }
+                  }}
+                  className="madss-card-lift cursor-pointer rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 text-left hover:border-indigo-400 dark:hover:border-teal-500 transition-all space-y-2.5 flex flex-col justify-between"
                 >
-                  <div className="flex items-center justify-between">
-                    <div
-                      className="h-11 w-11 rounded-2xl flex items-center justify-center text-xl text-white shadow-sm"
-                      style={{ backgroundColor: item.accent }}
-                    >
-                      {item.emoji}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div
+                        className="h-11 w-11 rounded-2xl flex items-center justify-center text-xl text-white shadow-sm"
+                        style={{ backgroundColor: item.accent }}
+                      >
+                        {item.emoji}
+                      </div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-slate-800 text-indigo-700 dark:text-cyan-300">
+                        {edu.subject}
+                      </span>
                     </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-slate-800 text-indigo-700 dark:text-cyan-300">
-                      {edu.subject}
-                    </span>
+                    <div>
+                      <h3 className="font-display text-sm font-bold">{item.title}</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">{item.desc}</p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="font-display text-sm font-bold">{item.title}</h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">{item.desc}</p>
-                  </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2 pt-1">
                     <span className="text-xs font-bold text-indigo-600 dark:text-teal-300">
                       Play &amp; Learn →
                     </span>
-                    {best > 0 && (
-                      <span className="text-[11px] font-bold font-mono text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                        <Trophy className="h-3.5 w-3.5" /> {best}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {best > 0 && (
+                        <span className="text-[11px] font-bold font-mono text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                          <Trophy className="h-3.5 w-3.5" /> {best}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openInviteModal({ presetGameId: item.id, presetGameTitle: item.title });
+                        }}
+                        className="h-7 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold inline-flex items-center gap-1 transition-colors"
+                      >
+                        <UserPlus className="h-3 w-3" />
+                        Friend
+                      </button>
+                    </div>
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -1568,7 +1593,7 @@ export function EduGamesHub({
                     </div>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -1576,10 +1601,10 @@ export function EduGamesHub({
                       setRewardBanner(null);
                       setActive2pGame({ id: item.id, mode: 'coach' });
                     }}
-                    className="min-h-[38px] px-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1"
+                    className="min-h-[38px] px-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-extrabold inline-flex items-center justify-center gap-1"
                   >
                     <GraduationCap className="h-3.5 w-3.5 shrink-0" />
-                    Teach Bot
+                    Bot
                   </button>
                   <button
                     type="button"
@@ -1588,10 +1613,18 @@ export function EduGamesHub({
                       setRewardBanner(null);
                       setActive2pGame({ id: item.id, mode: 'local' });
                     }}
-                    className="min-h-[38px] px-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1"
+                    className="min-h-[38px] px-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-[10px] font-extrabold inline-flex items-center justify-center gap-1"
                   >
                     <Users className="h-3.5 w-3.5 shrink-0" />
-                    2P Duel
+                    2P Local
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openInviteModal({ presetGameId: item.id, presetGameTitle: item.title })}
+                    className="min-h-[38px] px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold inline-flex items-center justify-center gap-1"
+                  >
+                    <UserPlus className="h-3.5 w-3.5 shrink-0" />
+                    Invite
                   </button>
                 </div>
               </div>
@@ -1701,6 +1734,14 @@ export function EduGamesHub({
               </button>
               <button
                 type="button"
+                onClick={() => openInviteModal({ presetGameId: featuredGame.id, presetGameTitle: featuredGame.title })}
+                className="min-h-[40px] px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Invite
+              </button>
+              <button
+                type="button"
                 onClick={featuredGame.start}
                 className="min-h-[40px] px-4 rounded-xl bg-white text-orange-600 text-xs font-extrabold shadow-sm hover:bg-amber-50"
               >
@@ -1800,36 +1841,58 @@ export function EduGamesHub({
             const Icon = g.icon;
             const edu = getEduDomainForGame(g.title);
             return (
-              <button
+              <div
                 key={g.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={g.start}
-                className="madss-card-lift rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 text-left hover:border-indigo-400 dark:hover:border-teal-500 transition-all space-y-3"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    g.start();
+                  }
+                }}
+                className="madss-card-lift cursor-pointer rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 text-left hover:border-indigo-400 dark:hover:border-teal-500 transition-all space-y-3 flex flex-col justify-between"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className={`h-11 w-11 rounded-2xl bg-gradient-to-br ${g.gradient} text-white flex items-center justify-center shadow-sm`}>
-                    {g.emoji ? <span className="text-xl">{g.emoji}</span> : <Icon className="h-5 w-5" />}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-slate-800 text-indigo-700 dark:text-cyan-300">
-                      {edu.subject}
-                    </span>
-                    {g.best > 0 && (
-                      <span className="text-[11px] font-bold font-mono text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                        <Trophy className="h-3.5 w-3.5" />
-                        {g.id === 'typing' ? `${g.best} WPM` : g.best}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className={`h-11 w-11 rounded-2xl bg-gradient-to-br ${g.gradient} text-white flex items-center justify-center shadow-sm`}>
+                      {g.emoji ? <span className="text-xl">{g.emoji}</span> : <Icon className="h-5 w-5" />}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-slate-800 text-indigo-700 dark:text-cyan-300">
+                        {edu.subject}
                       </span>
-                    )}
+                      {g.best > 0 && (
+                        <span className="text-[11px] font-bold font-mono text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                          <Trophy className="h-3.5 w-3.5" />
+                          {g.id === 'typing' ? `${g.best} WPM` : g.best}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <h3 className="font-display text-sm font-bold">{g.title}</h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{g.desc}</p>
                   </div>
                 </div>
-                <div>
-                  <h3 className="font-display text-sm font-bold">{g.title}</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{g.desc}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-block text-xs font-bold text-indigo-600 dark:text-teal-300">
+                    Play &amp; Learn →
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openInviteModal({ presetGameId: g.id, presetGameTitle: g.title });
+                    }}
+                    className="h-7 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold inline-flex items-center gap-1 transition-colors"
+                  >
+                    <UserPlus className="h-3 w-3" />
+                    Friend
+                  </button>
                 </div>
-                <span className="inline-block text-xs font-bold text-indigo-600 dark:text-teal-300">
-                  Play &amp; Learn →
-                </span>
-              </button>
+              </div>
             );
           })}
         </div>

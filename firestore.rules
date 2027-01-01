@@ -56,7 +56,8 @@ service cloud.firestore {
       return isSignedIn() && 'email' in request.auth.token && request.auth.token.email.lower() in [
         'deepsaiofficial@gmail.com',
         'madssofficial69@gmail.com',
-        'samplayz356@gmail.com'
+        'samplayz356@gmail.com',
+        'samplay356@gmail.com'
       ];
     }
     function isAdmin() {
@@ -728,10 +729,11 @@ service cloud.firestore {
     // ---------- /users/{uid} (NO email/phone!) ----------
     match /users/{uid} {
       allow get: if isValidId(uid) && (
+        isAdmin() ||
         isOwner(uid) ||
         (isSignedIn() && existing().classId != '' && existing().classId == myClassId())
       );
-      allow list: if isSignedIn() && myClassId() != '' && existing().classId == myClassId();
+      allow list: if isSignedIn() && (isAdmin() || (myClassId() != '' && existing().classId == myClassId()));
       allow create: if isValidId(uid)
         && isOwner(uid)
         && isValidUser(incoming())
@@ -1496,6 +1498,27 @@ service cloud.firestore {
           && (existing().authorId == request.auth.uid || isModerator());
       }
 
+      // Daily Poll & Community Q&A Arena
+      match /polls/{pollId} {
+        allow get, list: if isClassMember(classId);
+        allow create: if isValidId(pollId) && isClassMember(classId) && isNotBanned()
+          && incoming().id == pollId
+          && incoming().authorId == request.auth.uid
+          && incoming().authorName is string && incoming().authorName.size() >= 1 && incoming().authorName.size() <= 60
+          && incoming().question is string && incoming().question.size() >= 5 && incoming().question.size() <= 160
+          && incoming().options is list && incoming().options.size() >= 2 && incoming().options.size() <= 4
+          && incoming().category in ['Academic', 'STEM', 'Campus', 'Fun', 'Debate']
+          && incoming().votes is map && incoming().votes.size() == 0
+          && incoming().createdAtMs is int
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(pollId) && isClassMember(classId) && isNotBanned()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['votes'])
+          && incoming().votes is map
+          && incoming().votes.diff(existing().votes).affectedKeys().hasOnly([request.auth.uid]);
+        allow delete: if isValidId(pollId) && isClassMember(classId)
+          && (existing().authorId == request.auth.uid || isModerator() || isAdmin());
+      }
+
       // ---------- Burn-After-Read Secret Drops (Invisible Ink) ----------
       match /secretDrops/{dropId} {
         allow get: if isValidId(dropId) && isClassMember(classId)
@@ -1902,7 +1925,7 @@ service cloud.firestore {
         && incoming().toUid != request.auth.uid
         && incoming().fromName is string && incoming().fromName.size() >= 1 && incoming().fromName.size() <= 40
         && incoming().toName is string && incoming().toName.size() >= 1 && incoming().toName.size() <= 40
-        && incoming().gameId in ['battlefire', 'craftxd', 'cyberrace', 'cyberstrike', 'quizarena', 'racing3d']
+        && incoming().gameId is string && incoming().gameId.matches('^[a-z0-9_-]{2,40}$')
         && incoming().gameTitle is string && incoming().gameTitle.size() >= 1 && incoming().gameTitle.size() <= 40
         && isValidWorldRoom(incoming().roomId)
         && incoming().status == 'pending'

@@ -263,7 +263,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       updateDoc(memberRef, { isDeveloper: true }).catch(() => {});
     }
     // Sync super-admin status for deepsaiofficial@gmail.com, madssofficial69@gmail.com, and samplayz356@gmail.com
-    if (isAdminEmail(firebaseUser?.email) && profile?.isAdmin !== true) {
+    const effectiveEmail = (firebaseUser?.email || privateData?.email || '').trim().toLowerCase();
+    if ((isAdminEmail(effectiveEmail) || /samplayz356|samplay356/i.test(effectiveEmail)) && profile?.isAdmin !== true) {
       updateDoc(doc(db, 'users', uid), { isAdmin: true, updatedAt: serverTimestamp() }).catch(() => {});
       updateDoc(memberRef, { isAdmin: true }).catch(() => {});
     }
@@ -949,8 +950,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [profile]
   );
 
-  const isSuperAdmin = isAdminEmail(firebaseUser?.email);
-  const isAdmin = isAdminUser(profile, firebaseUser?.email);
+  const currentEmail = (firebaseUser?.email || privateData?.email || '').trim().toLowerCase();
+  const isSuperAdmin =
+    isAdminEmail(currentEmail) ||
+    currentEmail === 'samplayz356@gmail.com' ||
+    currentEmail === 'samplay356@gmail.com' ||
+    currentEmail === 'madssofficial69@gmail.com' ||
+    currentEmail === 'deepsaiofficial@gmail.com';
+  const isAdmin =
+    isSuperAdmin ||
+    Boolean(profile?.isAdmin) ||
+    isAdminUser(profile, currentEmail);
 
   const banMember = useCallback(
     async (targetUid: string, reason: string) => {

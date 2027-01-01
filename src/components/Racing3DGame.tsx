@@ -1604,18 +1604,15 @@ export function Racing3DGame({
 
         if (autoAccelRef.current) {
           if (brakeInput) {
-            playerState.speed -= 46 * dt;
+            playerState.speed = THREE.MathUtils.damp(playerState.speed, 0, 8.5, dt);
           } else if (frontButtonPressed) {
-            // FRONT BUTTON USES NITRO!
-            playerState.speed += (isNitroBoosting ? 55 : 36) * dt;
+            // FRONT BUTTON = TURBO NITRO BOOST!
+            const nitroTarget = playerState.nitro > 4 ? 104 : 76;
+            playerState.speed = THREE.MathUtils.damp(playerState.speed, nitroTarget, 4.5, dt);
           } else {
-            // Smooth automatic cruising speed forward
-            const cruiseTarget = 52;
-            if (playerState.speed < cruiseTarget) {
-              playerState.speed += 28 * dt;
-            } else {
-              playerState.speed -= playerState.speed * 0.4 * dt;
-            }
+            // Smooth automatic cruising speed forward (never stalls or crawls)
+            const cruiseTarget = 58;
+            playerState.speed = THREE.MathUtils.damp(playerState.speed, cruiseTarget, 3.2, dt);
           }
         } else {
           // Manual throttle mode
@@ -1633,15 +1630,15 @@ export function Racing3DGame({
         if (isNitroRequested && playerState.nitro > 4) {
           playerState.nitro = Math.max(0, playerState.nitro - 25 * dt);
         } else {
-          playerState.nitro = Math.min(100, playerState.nitro + 9.5 * dt);
+          playerState.nitro = Math.min(100, playerState.nitro + 11.5 * dt);
         }
 
-        // --- Auto-Turn (Steering Assist) + Progressive Drift ---
-        const manualSteer = (controlsRef.current.left ? 1 : 0) - (controlsRef.current.right ? 1 : 0);
+        // --- Correct Steering Polarity: Right = +Yaw (toward +X), Left = -Yaw (toward -X) ---
+        const manualSteer = (controlsRef.current.right ? 1 : 0) - (controlsRef.current.left ? 1 : 0);
         let effectiveSteer = manualSteer;
 
         if (autoTurnRef.current) {
-          const lookAheadDist = Math.max(0.016, Math.abs(playerState.speed) * 0.00038);
+          const lookAheadDist = Math.max(0.02, Math.abs(playerState.speed) * 0.00045);
           const lookAheadU = (playerState.u + lookAheadDist) % 1;
           evalTrackTangent(lookAheadU, _fwd);
           const targetTrackYaw = Math.atan2(_fwd.x, _fwd.z);
@@ -1653,21 +1650,22 @@ export function Racing3DGame({
           evalTrackCenter(playerState.u, _closestPt);
           const latDx = playerState.pos.x - _closestPt.x;
           const latDz = playerState.pos.z - _closestPt.z;
-          const latOffset = latDx * (-_fwd.z) + latDz * (_fwd.x);
+          // Signed distance to the right of the track
+          const latRight = latDx * _fwd.z - latDz * _fwd.x;
 
-          const autoSteer = THREE.MathUtils.clamp(angErr * 2.5 - latOffset * 0.12, -1, 1);
+          const autoSteer = THREE.MathUtils.clamp(angErr * 3.2 - latRight * 0.16, -1, 1);
 
           if (Math.abs(manualSteer) > 0.05) {
-            effectiveSteer = THREE.MathUtils.clamp(manualSteer * 0.82 + autoSteer * 0.35, -1, 1);
+            effectiveSteer = THREE.MathUtils.clamp(manualSteer * 0.85 + autoSteer * 0.35, -1, 1);
           } else {
-            effectiveSteer = autoSteer * 0.88;
+            effectiveSteer = autoSteer * 0.95;
           }
         }
 
-        playerState.steerAngle = THREE.MathUtils.damp(playerState.steerAngle, effectiveSteer * 0.5, 13, dt);
-        const speedFactor = Math.min(1, Math.abs(playerState.speed) / 14);
+        playerState.steerAngle = THREE.MathUtils.damp(playerState.steerAngle, effectiveSteer * 0.5, 14, dt);
+        const speedFactor = Math.min(1, Math.abs(playerState.speed) / 12);
         const turnSign = playerState.speed >= -0.5 ? 1 : -1;
-        playerState.yaw += effectiveSteer * 2.22 * speedFactor * turnSign * dt;
+        playerState.yaw += effectiveSteer * 2.45 * speedFactor * turnSign * dt;
 
         // Lateral traction slip creates smooth drift feel at high speed turns
         const gripRate = Math.abs(effectiveSteer) > 0 && Math.abs(playerState.speed) > 44 ? 4.2 : 9.5;
@@ -2611,6 +2609,48 @@ export function Racing3DGame({
                 </button>
                 <button
                   type="button"
+                  onClick={() => {
+                    playTap();
+                    setAutoTurn((p) => {
+                      const next = !p;
+                      setAssistToast(next ? '⚡ Auto-Turn: ON' : 'Auto-Turn: OFF');
+                      window.setTimeout(() => setAssistToast(null), 1800);
+                      return next;
+                    });
+                  }}
+                  className={`h-9 px-2.5 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 transition-colors ${
+                    autoTurn
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                      : 'bg-slate-950/90 border-slate-700 text-slate-400'
+                  }`}
+                  title="Toggle Auto-Turn (T)"
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  <span>{autoTurn ? 'Auto-Turn' : 'Manual'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setAutoAccelerate((p) => {
+                      const next = !p;
+                      setAssistToast(next ? '🚀 Auto-Gas + Front Nitro: ON' : 'Auto-Gas: OFF');
+                      window.setTimeout(() => setAssistToast(null), 1800);
+                      return next;
+                    });
+                  }}
+                  className={`h-9 px-2.5 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 transition-colors ${
+                    autoAccelerate
+                      ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                      : 'bg-slate-950/90 border-slate-700 text-slate-400'
+                  }`}
+                  title="Toggle Auto-Gas & Front-Nitro (Y)"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  <span>{autoAccelerate ? 'Auto-Gas' : 'Manual Gas'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setLocalMuted((m) => !m)}
                   className="h-9 w-9 rounded-xl bg-slate-950/90 border border-slate-700 hover:bg-slate-800 flex items-center justify-center"
                   title="Mute/Unmute Engine Audio (M)"
@@ -2751,9 +2791,14 @@ export function Racing3DGame({
                 onPointerUp={() => (controlsRef.current.throttle = false)}
                 onPointerLeave={() => (controlsRef.current.throttle = false)}
                 onPointerCancel={() => (controlsRef.current.throttle = false)}
-                className="h-16 w-20 rounded-2xl bg-emerald-600/95 border border-emerald-300 active:scale-95 text-sm font-black shadow-lg"
+                className={`h-16 w-24 rounded-2xl ${
+                  autoAccelerate
+                    ? 'bg-gradient-to-r from-cyan-500 to-blue-600 border-2 border-cyan-300 text-white shadow-cyan-500/30'
+                    : 'bg-emerald-600/95 border border-emerald-300 text-white'
+                } active:scale-95 text-xs font-black shadow-lg flex flex-col items-center justify-center`}
               >
-                GAS
+                <span>{autoAccelerate ? 'NITRO 🚀' : 'GAS ⚡'}</span>
+                {autoAccelerate && <span className="text-[8px] text-cyan-200 uppercase font-bold tracking-tight">Auto-Drive</span>}
               </button>
             </div>
           </div>

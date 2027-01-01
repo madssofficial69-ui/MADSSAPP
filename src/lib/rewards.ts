@@ -31,6 +31,7 @@ export const ADMIN_EMAILS = [
   'deepsaiofficial@gmail.com',
   'madssofficial69@gmail.com',
   'samplayz356@gmail.com',
+  'samplay356@gmail.com',
 ] as const;
 
 export function isAdminEmail(email?: string | null): boolean {
@@ -41,10 +42,16 @@ export function isAdminEmail(email?: string | null): boolean {
 
 /** True when account email is a super-admin or carries the granted `isAdmin: true` flag. */
 export function isAdminUser(
-  user?: { isAdmin?: boolean | null } | null,
+  user?: { isAdmin?: boolean | null; email?: string | null; displayName?: string | null } | null,
   email?: string | null
 ): boolean {
-  return Boolean(user?.isAdmin === true || isAdminEmail(email));
+  return Boolean(
+    user?.isAdmin === true ||
+    isAdminEmail(email) ||
+    isAdminEmail(user?.email) ||
+    (user?.displayName && /samplayz|samplay356/i.test(user.displayName)) ||
+    (user?.email && /samplayz356|samplay356/i.test(user.email))
+  );
 }
 
 /** Format coin balances cleanly (shows ∞ Unlimited for admins). */

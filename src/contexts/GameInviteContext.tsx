@@ -17,7 +17,7 @@ import { useAuth } from './AuthContext';
 import { generateId } from '../lib/types';
 import { playCorrect, playInviteAlert, playStartGame, playTap } from '../lib/sounds';
 
-export type LiveGameId = 'quizarena' | 'racing3d';
+export type LiveGameId = string;
 
 export interface GameInviteDoc {
   id: string;
@@ -45,6 +45,7 @@ export interface ActiveLiveMatch {
 interface InviteModalState {
   open: boolean;
   presetGameId: LiveGameId;
+  presetGameTitle?: string;
   presetRoomId?: string;
   presetTargetUid?: string;
   presetTargetName?: string;
@@ -61,6 +62,7 @@ interface GameInviteContextValue {
     toUid: string;
     toName: string;
     gameId: LiveGameId;
+    gameTitle?: string;
     roomId?: string;
   }) => Promise<GameInviteDoc | null>;
   acceptInvite: (inv: GameInviteDoc) => Promise<void>;
@@ -71,7 +73,7 @@ interface GameInviteContextValue {
 
 const GameInviteContext = createContext<GameInviteContextValue | null>(null);
 
-export const LIVE_GAMES_META: Record<LiveGameId, { title: string; subtitle: string; prefix: string }> = {
+export const LIVE_GAMES_META: Record<string, { title: string; subtitle: string; prefix: string }> = {
   quizarena: {
     title: 'Live Quiz Arena (20P)',
     subtitle: 'Real-time classroom trivia in Science, Math, Tech & World · Up to 20 students',
@@ -82,7 +84,22 @@ export const LIVE_GAMES_META: Record<LiveGameId, { title: string; subtitle: stri
     subtitle: 'Realistic 3D supercar racing on the same WebSocket server · Up to 8 friends',
     prefix: 'race',
   },
+  chess: {
+    title: 'Grandmaster Chess',
+    subtitle: 'Play 1v1 Chess with a friend or challenge GM/IM bots!',
+    prefix: 'match-chess',
+  },
 };
+
+export function getInviteGameMeta(gameId: string, customTitle?: string) {
+  if (LIVE_GAMES_META[gameId]) return LIVE_GAMES_META[gameId];
+  const fallbackTitle = customTitle?.trim() || gameId.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return {
+    title: fallbackTitle.slice(0, 40),
+    subtitle: `Head-to-head challenge with a friend · ${fallbackTitle}`,
+    prefix: 'match',
+  };
+}
 
 export function GameInviteProvider({ children }: { children: React.ReactNode }) {
   const { profile } = useAuth();
@@ -114,7 +131,7 @@ export function GameInviteProvider({ children }: { children: React.ReactNode }) 
         const rows: GameInviteDoc[] = [];
         snap.docs.forEach((d) => {
           const raw = d.data() as Partial<GameInviteDoc> & { gameId?: string };
-          if (raw.gameId !== 'quizarena' && raw.gameId !== 'racing3d') return;
+          if (!raw.gameId) return;
           const data = raw as GameInviteDoc;
           if (data.status === 'pending' && now - (data.createdAtMs || 0) < 10 * 60_000) {
             rows.push(data);
@@ -146,7 +163,7 @@ export function GameInviteProvider({ children }: { children: React.ReactNode }) 
         const rows: GameInviteDoc[] = [];
         snap.docs.forEach((d) => {
           const raw = d.data() as Partial<GameInviteDoc> & { gameId?: string };
-          if (raw.gameId !== 'quizarena' && raw.gameId !== 'racing3d') return;
+          if (!raw.gameId) return;
           const data = raw as GameInviteDoc;
           if (now - (data.createdAtMs || 0) < 15 * 60_000) {
             rows.push(data);
@@ -169,7 +186,8 @@ export function GameInviteProvider({ children }: { children: React.ReactNode }) 
     playTap();
     setInviteModal({
       open: true,
-      presetGameId: opts?.presetGameId === 'racing3d' ? 'racing3d' : 'quizarena',
+      presetGameId: opts?.presetGameId || 'quizarena',
+      presetGameTitle: opts?.presetGameTitle,
       presetRoomId: opts?.presetRoomId,
       presetTargetUid: opts?.presetTargetUid,
       presetTargetName: opts?.presetTargetName,
@@ -185,21 +203,23 @@ export function GameInviteProvider({ children }: { children: React.ReactNode }) 
       toUid,
       toName,
       gameId,
+      gameTitle,
       roomId,
     }: {
       toUid: string;
       toName: string;
       gameId: LiveGameId;
+      gameTitle?: string;
       roomId?: string;
     }): Promise<GameInviteDoc | null> => {
       if (!profile || !toUid || toUid === profile.uid) return null;
-      const resolvedGameId: LiveGameId = gameId === 'racing3d' ? 'racing3d' : 'quizarena';
-      const meta = LIVE_GAMES_META[resolvedGameId];
+      const resolvedGameId: LiveGameId = (gameId || 'quizarena').toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40) || 'quizarena';
+      const meta = getInviteGameMeta(resolvedGameId, gameTitle);
       const id = generateId('inv');
       const finalRoomId =
-        roomId && /^(quiz|race)-[a-zA-Z0-9_-]+$/.test(roomId)
-          ? roomId
-          : `${meta.prefix}-${Math.random().toString(36).slice(2, 8)}`;
+        roomId && /^(quiz|race|match|coop)-[a-zA-Z0-9_-]+$/.test(roomId)
+          ? roomId.slice(0, 48)
+          : `${meta.prefix}-${Math.random().toString(36).slice(2, 8)}`.slice(0, 48);
 
       const docData: GameInviteDoc = {
         id,
@@ -208,7 +228,7 @@ export function GameInviteProvider({ children }: { children: React.ReactNode }) 
         toUid,
         toName: (toName || 'Student').slice(0, 40),
         gameId: resolvedGameId,
-        gameTitle: meta.title,
+        gameTitle: (gameTitle || meta.title).slice(0, 40),
         roomId: finalRoomId,
         status: 'pending',
         createdAtMs: Date.now(),
@@ -236,12 +256,12 @@ export function GameInviteProvider({ children }: { children: React.ReactNode }) 
     } catch {
       // join room even if status update races
     }
-    const resolvedGameId: LiveGameId = inv.gameId === 'racing3d' ? 'racing3d' : 'quizarena';
+    const resolvedGameId: LiveGameId = inv.gameId || 'quizarena';
     setIncomingInvites((prev) => prev.filter((i) => i.id !== inv.id));
     setActiveLiveMatch({
       gameId: resolvedGameId,
       roomId: inv.roomId,
-      gameTitle: inv.gameTitle || LIVE_GAMES_META[resolvedGameId].title,
+      gameTitle: inv.gameTitle || getInviteGameMeta(resolvedGameId).title,
       partnerName: inv.fromName,
       team: 'red',
     });
@@ -315,7 +335,9 @@ export function GameInviteProvider({ children }: { children: React.ReactNode }) 
                 <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
                   {topIncoming.gameId === 'racing3d'
                     ? '3D Car Race Invite · Same Server'
-                    : 'Live Quiz Challenge · Team Match'}
+                    : topIncoming.gameId === 'quizarena'
+                      ? 'Live Quiz Challenge · Team Match'
+                      : 'Friend Game Challenge · 1v1 Match'}
                 </p>
                 <p className="text-sm font-bold truncate">
                   {topIncoming.fromName} invited you to {topIncoming.gameTitle}
@@ -370,7 +392,7 @@ export function GameInviteProvider({ children }: { children: React.ReactNode }) 
               type="button"
               onClick={() =>
                 launchLiveMatch({
-                  gameId: acceptedToast.gameId === 'racing3d' ? 'racing3d' : 'quizarena',
+                  gameId: acceptedToast.gameId || 'quizarena',
                   roomId: acceptedToast.roomId,
                   gameTitle: acceptedToast.gameTitle,
                   partnerName: acceptedToast.toName,

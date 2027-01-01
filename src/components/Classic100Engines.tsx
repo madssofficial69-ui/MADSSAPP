@@ -4,10 +4,16 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Crown,
   Flag,
   RotateCcw,
+  Sparkles,
+  Swords,
   Trophy,
+  UserPlus,
+  Users,
 } from 'lucide-react';
+import { useGameInvites } from '../contexts/GameInviteContext';
 import { CLASSIC_100_GAMES, type ClassicGameMeta } from '../data/classic100Catalog';
 import {
   applyChessMove,
@@ -187,22 +193,31 @@ export function Classic100Engines({ gameId, onFinish, onExit }: Classic100Engine
 // 1. CHESS
 // ------------------------------------------------------------------
 const CHESS_OPPONENTS = [
-  { id: 'magnus', name: 'Magnus Carlsen', elo: 2850, title: 'GM', desc: 'World Champion. Flawless calculation.' },
-  { id: 'gukesh', name: 'D. Gukesh', elo: 2780, title: 'GM', desc: 'Challenger. Razor-sharp positional control.' },
-  { id: 'gotham', name: 'GothamChess (Levy)', elo: 2400, title: 'IM', desc: 'Aggressive attacking tactics.' },
-  { id: 'inter', name: 'Intermediate Bot', elo: 1600, title: 'BOT', desc: 'Solid club player. Punishes blunders.' },
-  { id: 'casual', name: 'Casual Bot', elo: 1200, title: 'BOT', desc: 'Friendly match with occasional mistakes.' },
-  { id: 'rookie', name: 'Rookie Bot', elo: 800, title: 'BOT', desc: 'Beginner bot. Great for practicing.' },
-  { id: 'friend', name: '1v1 with Friend', elo: 0, title: '2P', desc: 'Local pass & play multiplayer.' },
-];
+  { id: 'magnus', name: 'Magnus Carlsen', elo: 2850, title: 'GM', avatarBg: 'from-amber-400 to-orange-600', desc: 'World Champion. Flawless calculation.', blunderChance: 0 },
+  { id: 'gukesh', name: 'D. Gukesh', elo: 2780, title: 'GM', avatarBg: 'from-cyan-400 to-blue-600', desc: 'Challenger. Razor-sharp positional control.', blunderChance: 0.04 },
+  { id: 'gotham', name: 'GothamChess', elo: 2400, title: 'IM', avatarBg: 'from-violet-400 to-purple-700', desc: 'Aggressive attacking tactics.', blunderChance: 0.1 },
+  { id: 'inter', name: 'Club Bot', elo: 1600, title: 'BOT', avatarBg: 'from-emerald-400 to-teal-600', desc: 'Solid club player. Punishes blunders.', blunderChance: 0.25 },
+  { id: 'casual', name: 'Casual Bot', elo: 1200, title: 'BOT', avatarBg: 'from-sky-400 to-indigo-500', desc: 'Friendly match with occasional slips.', blunderChance: 0.45 },
+  { id: 'rookie', name: 'Rookie Bot', elo: 800, title: 'BOT', avatarBg: 'from-rose-400 to-pink-600', desc: 'Beginner bot. Great for practicing.', blunderChance: 0.65 },
+  { id: 'friend', name: '1v1 Friend', elo: 0, title: '2P', avatarBg: 'from-amber-500 to-emerald-500', desc: 'Local pass & play or invite a friend.', blunderChance: 0 },
+] as const;
+
+const CHESS_FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const CHESS_PIECE_VALUE: Record<string, number> = {
+  p: 1, n: 3, b: 3, r: 5, q: 9, k: 0,
+  P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0,
+};
 
 function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolean) => void }) {
-  const [opponent, setOpponent] = useState(CHESS_OPPONENTS[0]);
+  const { openInviteModal } = useGameInvites();
+  const [opponent, setOpponent] = useState<(typeof CHESS_OPPONENTS)[number]>(CHESS_OPPONENTS[0]);
   const [board, setBoard] = useState<ChessPiece[][]>(initialChessBoard);
   const [whiteTurn, setWhiteTurn] = useState(true);
   const [selected, setSelected] = useState<[number, number] | null>(null);
+  const [lastMove, setLastMove] = useState<{ fr: number; fc: number; tr: number; tc: number } | null>(null);
   const [status, setStatus] = useState('White to move — tap a piece');
-  const [captures, setCaptures] = useState(0);
+  const [capturedByWhite, setCapturedByWhite] = useState<ChessPiece[]>([]);
+  const [capturedByBlack, setCapturedByBlack] = useState<ChessPiece[]>([]);
   const [done, setDone] = useState(false);
 
   const isFriendMode = opponent.id === 'friend';
@@ -217,11 +232,17 @@ function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolea
     );
   }, [legalMoves, selected]);
 
+  const materialDiff = useMemo(() => {
+    const whiteMat = capturedByWhite.reduce((sum, p) => sum + (p ? CHESS_PIECE_VALUE[p] || 0 : 0), 0);
+    const blackMat = capturedByBlack.reduce((sum, p) => sum + (p ? CHESS_PIECE_VALUE[p] || 0 : 0), 0);
+    return whiteMat - blackMat;
+  }, [capturedByWhite, capturedByBlack]);
+
   useEffect(() => {
     if (isFriendMode || whiteTurn || done) return;
     const t = window.setTimeout(() => {
       let mv = pickBestChessMove(board, false);
-      if (mv && opponent.elo <= 1000 && Math.random() < 0.35 && legalMoves.length > 1) {
+      if (mv && opponent.blunderChance > 0 && Math.random() < opponent.blunderChance && legalMoves.length > 1) {
         const randIdx = Math.floor(Math.random() * legalMoves.length);
         mv = legalMoves[randIdx];
       }
@@ -229,24 +250,28 @@ function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolea
         setDone(true);
         setStatus('Checkmate / Stalemate — White wins!');
         playVictory();
-        onFinish(160 + captures * 25, true);
+        onFinish(160 + capturedByWhite.length * 25, true);
         return;
       }
       const { next, captured } = applyChessMove(board, mv);
       playChessMove();
       setBoard(next);
+      setLastMove({ fr: mv.fr, fc: mv.fc, tr: mv.tr, tc: mv.tc });
+      if (captured) {
+        setCapturedByBlack((prev) => [...prev, captured]);
+      }
       if (captured === 'K') {
         setDone(true);
         setStatus(`${opponent.name} captured your King!`);
         playGameOver();
-        onFinish(45 + captures * 10, false);
+        onFinish(45 + capturedByWhite.length * 10, false);
         return;
       }
       setWhiteTurn(true);
       setStatus(captured ? `${opponent.name} took ${CHESS_GLYPHS[captured]} — your turn` : 'Your turn (White)');
-    }, 520);
+    }, opponent.elo >= 2400 ? 600 : 450);
     return () => window.clearTimeout(t);
-  }, [whiteTurn, done, board, captures, onFinish, isFriendMode, opponent, legalMoves]);
+  }, [whiteTurn, done, board, capturedByWhite.length, onFinish, isFriendMode, opponent, legalMoves]);
 
   const handleCellTap = (r: number, c: number) => {
     if (done) return;
@@ -260,21 +285,25 @@ function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolea
         playChessMove();
         setBoard(next);
         setSelected(null);
-        const nextCaps = captured ? captures + 1 : captures;
-        setCaptures(nextCaps);
+        setLastMove({ fr: mv.fr, fc: mv.fc, tr: mv.tr, tc: mv.tc });
+        const nextWhiteCaps = captured && whiteTurn ? [...capturedByWhite, captured] : capturedByWhite;
+        if (captured) {
+          if (whiteTurn) setCapturedByWhite(nextWhiteCaps);
+          else setCapturedByBlack((prev) => [...prev, captured]);
+        }
 
         if (captured === 'k' || captured === 'K') {
           setDone(true);
           const won = isFriendMode ? whiteTurn : captured === 'k';
           setStatus(won ? 'Checkmate Victory!' : 'Black Wins!');
           playVictory();
-          onFinish(200 + nextCaps * 25, won);
+          onFinish(200 + nextWhiteCaps.length * 25, won);
           return;
         }
 
         if (isFriendMode) {
           setWhiteTurn((w) => !w);
-          setStatus(!whiteTurn ? 'White to move' : 'Black to move');
+          setStatus(!whiteTurn ? 'White to move (2P)' : 'Black to move (2P)');
         } else {
           setWhiteTurn(false);
           setStatus(`${opponent.name} thinking…`);
@@ -295,15 +324,30 @@ function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolea
     setBoard(initialChessBoard());
     setWhiteTurn(true);
     setSelected(null);
-    setCaptures(0);
+    setLastMove(null);
+    setCapturedByWhite([]);
+    setCapturedByBlack([]);
     setDone(false);
-    setStatus(nextOpp.id === 'friend' ? 'White to move (1v1 Friend)' : `Playing vs ${nextOpp.name} (${nextOpp.elo} Elo) — Your move`);
+    setStatus(
+      nextOpp.id === 'friend'
+        ? 'White to move (1v1 Friend)'
+        : `Playing vs ${nextOpp.name} (${nextOpp.elo} Elo) — Your move`
+    );
   };
 
+  const titleBadgeClass = (title: string) =>
+    title === 'GM'
+      ? 'bg-amber-400 text-slate-950'
+      : title === 'IM'
+        ? 'bg-violet-500 text-white'
+        : title === '2P'
+          ? 'bg-emerald-500 text-white'
+          : 'bg-sky-500 text-white';
+
   return (
-    <div className="space-y-3 text-center">
-      {/* Opponent Selector */}
-      <div className="flex flex-wrap items-center justify-center gap-1.5 pb-1">
+    <div className="space-y-3.5 text-center max-w-[460px] mx-auto">
+      {/* GM / IM / Bot / Friend Selector Strip */}
+      <div className="flex gap-1.5 overflow-x-auto pb-1.5 snap-x">
         {CHESS_OPPONENTS.map((opp) => {
           const active = opponent.id === opp.id;
           return (
@@ -314,62 +358,212 @@ function ClassicChessBoard({ onFinish }: { onFinish: (score: number, won: boolea
                 setOpponent(opp);
                 reset(opp);
               }}
-              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all ${
+              className={`snap-start shrink-0 px-2.5 py-1.5 rounded-xl border text-left transition-all flex items-center gap-1.5 ${
                 active
-                  ? 'bg-amber-400 text-slate-950 shadow-sm font-extrabold ring-2 ring-amber-400/50'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                  ? 'bg-amber-400/20 border-amber-400 text-slate-900 dark:text-amber-200 ring-1 ring-amber-400/60 shadow-sm'
+                  : 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-400/50'
               }`}
             >
-              {opp.name} {opp.elo > 0 ? `(${opp.elo})` : ''}
+              <span className={`px-1.5 py-0.5 rounded text-[9px] font-black tracking-wide ${titleBadgeClass(opp.title)}`}>
+                {opp.title}
+              </span>
+              <span className="text-[11px] font-bold whitespace-nowrap">
+                {opp.name}
+                {opp.elo > 0 ? <span className="ml-1 font-mono opacity-75">{opp.elo}</span> : null}
+              </span>
             </button>
           );
         })}
       </div>
 
-      <div className="flex items-center justify-between text-xs font-bold px-1">
-        <span className="text-indigo-600 dark:text-cyan-300">{status}</span>
-        <span>Captures: {captures}</span>
+      {/* Opponent Tournament Header Card (Black Side) */}
+      <div className="rounded-2xl bg-slate-900 border border-slate-700/80 px-3 py-2.5 flex items-center justify-between gap-2 text-left text-white shadow-sm">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className={`h-10 w-10 rounded-xl bg-gradient-to-br ${opponent.avatarBg} flex items-center justify-center font-black text-white text-sm shrink-0 shadow`}>
+            {opponent.title === 'GM' ? (
+              <Crown className="h-5 w-5" />
+            ) : opponent.title === '2P' ? (
+              <Users className="h-5 w-5" />
+            ) : (
+              opponent.name.slice(0, 2).toUpperCase()
+            )}
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className={`px-1.5 py-0.5 rounded text-[9px] font-black ${titleBadgeClass(opponent.title)}`}>
+                {opponent.title}
+              </span>
+              <p className="text-xs sm:text-sm font-extrabold truncate">{opponent.name}</p>
+              {opponent.elo > 0 && (
+                <span className="text-[11px] font-mono text-amber-300 font-bold">{opponent.elo}</span>
+              )}
+            </div>
+            <p className="text-[10px] text-slate-300 truncate">{opponent.desc}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => openInviteModal({ presetGameId: 'chess', presetGameTitle: 'Grandmaster Chess' })}
+            className="h-8 px-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            Invite
+          </button>
+        </div>
       </div>
 
-      <div className="max-w-[360px] mx-auto grid grid-cols-8 rounded-xl overflow-hidden border-2 border-slate-700 shadow-md">
-        {board.map((row, r) =>
-          row.map((cell, c) => {
-            const dark = (r + c) % 2 === 1;
-            const isSel = selected?.[0] === r && selected?.[1] === c;
-            const isTarget = selectedTargets.has(`${r}-${c}`);
-            return (
-              <button
-                key={`${r}-${c}`}
-                type="button"
-                onClick={() => handleCellTap(r, c)}
-                className={`aspect-square flex items-center justify-center text-2xl sm:text-[26px] select-none relative transition-colors ${
-                  isSel
-                    ? 'bg-amber-400 text-slate-950'
-                    : isTarget
-                      ? dark
-                        ? 'bg-emerald-700/80'
-                        : 'bg-emerald-300/80'
-                      : dark
-                        ? 'bg-slate-700 text-white'
-                        : 'bg-amber-50 text-slate-900'
-                }`}
-              >
-                {cell ? (
-                  <span className={isWhitePiece(cell) ? 'drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]' : ''}>
-                    {CHESS_GLYPHS[cell]}
-                  </span>
-                ) : isTarget ? (
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/80" />
-                ) : null}
-              </button>
-            );
-          })
-        )}
+      {/* Black Captured Pieces Tray */}
+      <div className="flex items-center justify-between px-2 min-h-[22px] text-xs">
+        <div className="flex items-center gap-0.5 flex-wrap">
+          {capturedByBlack.length > 0 ? (
+            capturedByBlack.map((p, i) => (
+              <span key={`cb-${i}`} className="text-base leading-none text-slate-200 bg-slate-800/80 rounded px-0.5">
+                {p ? CHESS_GLYPHS[p] : ''}
+              </span>
+            ))
+          ) : (
+            <span className="text-[10px] text-slate-400 font-medium">No White pieces captured</span>
+          )}
+          {materialDiff < 0 && (
+            <span className="ml-1 text-[10px] font-mono font-bold text-rose-500">+{Math.abs(materialDiff)}</span>
+          )}
+        </div>
+        <span
+          className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
+            !whiteTurn && !done ? 'bg-amber-400 text-slate-950 animate-pulse' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+          }`}
+        >
+          {!whiteTurn && !done ? (isFriendMode ? 'Black Turn' : 'Thinking…') : 'Black'}
+        </span>
       </div>
 
-      <button type="button" onClick={() => reset()} className="min-h-[40px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold inline-flex items-center gap-1.5">
-        <RotateCcw className="h-3.5 w-3.5" /> New Board
-      </button>
+      {/* Tournament Mahogany Chessboard with Algebraic Notations */}
+      <div className="rounded-2xl bg-[#3b2314] p-2.5 sm:p-3 shadow-2xl border-2 border-[#6b4226] select-none">
+        <div className="grid grid-cols-[18px_1fr] gap-1 items-stretch">
+          {/* Rank numbers 8–1 */}
+          <div className="grid grid-rows-8 text-[10px] font-mono font-bold text-amber-200/80 items-center justify-items-center">
+            {[8, 7, 6, 5, 4, 3, 2, 1].map((rank) => (
+              <span key={rank}>{rank}</span>
+            ))}
+          </div>
+
+          {/* 8x8 Squares */}
+          <div className="grid grid-cols-8 rounded-lg overflow-hidden border border-[#24140a] shadow-inner">
+            {board.map((row, r) =>
+              row.map((cell, c) => {
+                const dark = (r + c) % 2 === 1;
+                const isSel = selected?.[0] === r && selected?.[1] === c;
+                const isTarget = selectedTargets.has(`${r}-${c}`);
+                const isLast =
+                  lastMove &&
+                  ((lastMove.fr === r && lastMove.fc === c) || (lastMove.tr === r && lastMove.tc === c));
+                const isCaptureTarget = isTarget && Boolean(cell);
+
+                return (
+                  <button
+                    key={`${r}-${c}`}
+                    type="button"
+                    onClick={() => handleCellTap(r, c)}
+                    aria-label={`${CHESS_FILES[c]}${8 - r}`}
+                    className={`aspect-square flex items-center justify-center text-2xl sm:text-[32px] leading-none relative transition-all duration-150 ${
+                      isSel
+                        ? 'bg-amber-300 text-slate-950 ring-2 ring-inset ring-amber-600'
+                        : isLast
+                          ? dark
+                            ? 'bg-[#b5a642]'
+                            : 'bg-[#e8de6b]'
+                          : dark
+                            ? 'bg-[#739552]'
+                            : 'bg-[#ebecd0]'
+                    }`}
+                  >
+                    {isCaptureTarget && (
+                      <span className="absolute inset-1 rounded-full border-4 border-slate-950/35 pointer-events-none" />
+                    )}
+                    {cell ? (
+                      <span
+                        className={`relative z-10 transition-transform ${
+                          isSel ? 'scale-110' : ''
+                        } ${
+                          isWhitePiece(cell)
+                            ? 'text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.85)]'
+                            : 'text-slate-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.45)]'
+                        }`}
+                      >
+                        {CHESS_GLYPHS[cell]}
+                      </span>
+                    ) : isTarget ? (
+                      <span className="h-3 w-3 rounded-full bg-slate-950/30 pointer-events-none" />
+                    ) : null}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* File letters a–h */}
+        <div className="grid grid-cols-[18px_1fr] gap-1 mt-1">
+          <span />
+          <div className="grid grid-cols-8 text-[10px] font-mono font-bold text-amber-200/80 justify-items-center">
+            {CHESS_FILES.map((file) => (
+              <span key={file}>{file}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* White Captured Pieces Tray */}
+      <div className="flex items-center justify-between px-2 min-h-[22px] text-xs">
+        <div className="flex items-center gap-0.5 flex-wrap">
+          {capturedByWhite.length > 0 ? (
+            capturedByWhite.map((p, i) => (
+              <span key={`cw-${i}`} className="text-base leading-none text-slate-900 bg-amber-100 rounded px-0.5">
+                {p ? CHESS_GLYPHS[p] : ''}
+              </span>
+            ))
+          ) : (
+            <span className="text-[10px] text-slate-400 font-medium">No Black pieces captured</span>
+          )}
+          {materialDiff > 0 && (
+            <span className="ml-1 text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
+              +{materialDiff}
+            </span>
+          )}
+        </div>
+        <span
+          className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
+            whiteTurn && !done ? 'bg-emerald-500 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+          }`}
+        >
+          {whiteTurn && !done ? 'Your Turn' : 'White'}
+        </span>
+      </div>
+
+      {/* Status + Controls Bar */}
+      <div className="rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-bold text-indigo-700 dark:text-cyan-300 text-left flex items-center gap-1.5">
+          <Sparkles className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+          {status}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => openInviteModal({ presetGameId: 'chess', presetGameTitle: 'Grandmaster Chess' })}
+            className="min-h-[34px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1"
+          >
+            <Swords className="h-3 w-3" /> Play Friend
+          </button>
+          <button
+            type="button"
+            onClick={() => reset()}
+            className="min-h-[34px] px-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-[11px] font-bold inline-flex items-center gap-1 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            <RotateCcw className="h-3 w-3" /> New Board
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

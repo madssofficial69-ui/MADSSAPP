@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Brain, CarFront, Check, Play, Search, Send, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
-  LIVE_GAMES_META,
+  getInviteGameMeta,
   useGameInvites,
   type GameInviteDoc,
   type LiveGameId,
@@ -21,7 +21,7 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
   const { inviteModal, sendInvite, launchLiveMatch, outgoingInvites } = useGameInvites();
 
   const [selectedGameId, setSelectedGameId] = useState<LiveGameId>(
-    inviteModal.presetGameId === 'racing3d' ? 'racing3d' : 'quizarena'
+    inviteModal.presetGameId || 'quizarena'
   );
   const [search, setSearch] = useState('');
   const [busyUid, setBusyUid] = useState<string | null>(null);
@@ -29,10 +29,19 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setSelectedGameId(inviteModal.presetGameId === 'racing3d' ? 'racing3d' : 'quizarena');
+    setSelectedGameId(inviteModal.presetGameId || 'quizarena');
   }, [inviteModal.presetGameId]);
 
-  const meta = LIVE_GAMES_META[selectedGameId];
+  const isCustomGame =
+    Boolean(inviteModal.presetGameId) &&
+    inviteModal.presetGameId !== 'racing3d' &&
+    inviteModal.presetGameId !== 'quizarena';
+  const customGameTitle = isCustomGame ? inviteModal.presetGameTitle : undefined;
+
+  const meta = getInviteGameMeta(
+    selectedGameId,
+    selectedGameId === inviteModal.presetGameId ? inviteModal.presetGameTitle : undefined
+  );
 
   const candidates = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -56,6 +65,7 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
         toUid: targetUid,
         toName: targetName,
         gameId: selectedGameId,
+        gameTitle: selectedGameId === inviteModal.presetGameId ? inviteModal.presetGameTitle : undefined,
         roomId: inviteModal.presetRoomId,
       });
       if (inv) setSentInvite(inv);
@@ -93,7 +103,7 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
                 Invite Friends to Live Match
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Same-server 3D Car Racing or Live Quiz Arena
+                Challenge a friend in any game, 3D Racing, or Quiz Arena
               </p>
             </div>
           </div>
@@ -109,7 +119,26 @@ export function LiveMultiplayerModal({ members, onClose }: LiveMultiplayerModalP
 
         <div className="p-5 space-y-4 overflow-y-auto">
           {!inviteModal.presetRoomId && (
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`grid gap-2 ${isCustomGame ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              {isCustomGame && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedGameId(inviteModal.presetGameId);
+                    setSentInvite(null);
+                  }}
+                  className={`rounded-xl px-3 py-2.5 border text-left flex items-center gap-2 transition-colors ${
+                    selectedGameId === inviteModal.presetGameId
+                      ? 'bg-emerald-600 text-white border-emerald-500'
+                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <Users className="h-4 w-4 shrink-0" />
+                  <span className="text-xs font-bold truncate">
+                    {customGameTitle || inviteModal.presetGameId}
+                  </span>
+                </button>
+              )}
               {(['racing3d', 'quizarena'] as LiveGameId[]).map((gid) => {
                 const active = selectedGameId === gid;
                 const Icon = gid === 'racing3d' ? CarFront : Brain;

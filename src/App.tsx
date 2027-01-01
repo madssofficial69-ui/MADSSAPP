@@ -47,6 +47,10 @@ import { GameInviteProvider, useGameInvites } from './contexts/GameInviteContext
 import { LiveMultiplayerModal } from './components/LiveMultiplayerModal';
 import { QuizArenaMP } from './components/QuizArenaMP';
 import { Racing3DGame } from './components/Racing3DGame';
+import { Classic100Engines } from './components/Classic100Engines';
+import { TwoPlayer100Engines } from './components/TwoPlayer100Engines';
+import { CLASSIC_100_GAMES } from './data/classic100Catalog';
+import { TWO_PLAYER_100_GAMES } from './data/twoPlayer100Catalog';
 import { RightEdgeScrollRail } from './components/RightEdgeScrollRail';
 import { ConfettiBurst } from './components/ConfettiBurst';
 import { FpsBadge, GameViewportShell, useFpsMeter } from './components/GameViewportShell';
@@ -1091,6 +1095,49 @@ function AuthenticatedShell() {
               onExit={closeLiveMatch}
             />
           </GameViewportShell>
+        ) : CLASSIC_100_GAMES.some((g) => g.id === activeLiveMatch.gameId) ? (
+          <GameViewportShell
+            title={activeLiveMatch.gameTitle || 'Classic Match'}
+            accentColor="amber"
+            scrollable
+            autoLandscape={false}
+            onInvite={() =>
+              openInviteModal({
+                presetGameId: activeLiveMatch.gameId,
+                presetGameTitle: activeLiveMatch.gameTitle,
+                presetRoomId: activeLiveMatch.roomId,
+              })
+            }
+            onExit={closeLiveMatch}
+          >
+            <Classic100Engines
+              gameId={activeLiveMatch.gameId}
+              onFinish={() => {}}
+              onExit={closeLiveMatch}
+            />
+          </GameViewportShell>
+        ) : TWO_PLAYER_100_GAMES.some((g) => g.id === activeLiveMatch.gameId) ? (
+          <GameViewportShell
+            title={activeLiveMatch.gameTitle || '2-Player Study Duel'}
+            accentColor="emerald"
+            scrollable
+            autoLandscape={false}
+            onInvite={() =>
+              openInviteModal({
+                presetGameId: activeLiveMatch.gameId,
+                presetGameTitle: activeLiveMatch.gameTitle,
+                presetRoomId: activeLiveMatch.roomId,
+              })
+            }
+            onExit={closeLiveMatch}
+          >
+            <TwoPlayer100Engines
+              gameId={activeLiveMatch.gameId}
+              initialMode="local"
+              onFinish={() => {}}
+              onExit={closeLiveMatch}
+            />
+          </GameViewportShell>
         ) : (
           <GameViewportShell
             title={activeLiveMatch.gameTitle || 'Live Quiz Arena'}
@@ -1098,7 +1145,11 @@ function AuthenticatedShell() {
             scrollable
             autoLandscape={false}
             onInvite={() =>
-              openInviteModal({ presetGameId: 'quizarena', presetRoomId: activeLiveMatch.roomId })
+              openInviteModal({
+                presetGameId: activeLiveMatch.gameId || 'quizarena',
+                presetGameTitle: activeLiveMatch.gameTitle,
+                presetRoomId: activeLiveMatch.roomId,
+              })
             }
             onExit={closeLiveMatch}
           >

@@ -1,10 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+} from 'firebase/firestore';
+import {
+  BookOpen,
   Bot,
   Copy,
   Download,
   ExternalLink,
+  FileText,
   Film,
   Globe,
   History,
@@ -14,7 +26,9 @@ import {
   MessageCircle,
   MessageSquarePlus,
   Mic,
+  PlayCircle,
   RotateCcw,
+  ScanSearch,
   Send,
   Sparkles,
   Square,
@@ -83,7 +97,18 @@ interface GeneratedVideoItem {
   engine: 'gemini' | 'builtin';
 }
 
-type NeoTab = 'chat' | 'image' | 'video';
+type NeoTab = 'chat' | 'image' | 'video' | 'analyzer';
+
+interface AnalyzerMediaItem {
+  id: string;
+  kind: 'video' | 'tape' | 'post';
+  title: string;
+  description: string;
+  authorName: string;
+  category?: string;
+  videoUrl?: string;
+  createdAtMs?: number;
+}
 
 const AI_PERSONAS = [
   { id: 'chill', label: 'Real Friend', emoji: '🤝' },
@@ -423,6 +448,96 @@ export function AiBuddyScreen({
   // Image generator state
   const [imgPrompt, setImgPrompt] = useState('');
   const [imgStyle, setImgStyle] = useState<(typeof ART_STYLES)[number]['id']>('illustrated');
+
+  // Campus Video, Tape & Post Analyzer state
+  const [analyzerItems, setAnalyzerItems] = useState<AnalyzerMediaItem[]>([]);
+  const [analyzerLoading, setAnalyzerLoading] = useState(false);
+  const [analyzerFilter, setAnalyzerFilter] = useState<'all' | 'video' | 'tape' | 'post'>('all');
+  const [analyzerCustomInput, setAnalyzerCustomInput] = useState('');
+  const [analyzerLoadedOnce, setAnalyzerLoadedOnce] = useState(false);
+
+  const loadAnalyzerMedia = async () => {
+    const cid = profile?.classId;
+    if (!cid) return;
+    setAnalyzerLoading(true);
+    try {
+      const [videosSnap, postsSnap] = await Promise.all([
+        getDocs(query(collection(db, 'classes', cid, 'videos'), orderBy('createdAt', 'desc'), limit(15))).catch(
+          (err) => {
+            handleFirestoreError(err, OperationType.LIST, `classes/${cid}/videos`, true);
+            return null;
+          }
+        ),
+        getDocs(query(collection(db, 'classes', cid, 'posts'), orderBy('createdAt', 'desc'), limit(10))).catch(
+          (err) => {
+            handleFirestoreError(err, OperationType.LIST, `classes/${cid}/posts`, true);
+            return null;
+          }
+        ),
+      ]);
+
+      const collected: AnalyzerMediaItem[] = [];
+      videosSnap?.docs.forEach((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const rawKind = String(data.kind || 'video');
+        collected.push({
+          id: d.id,
+          kind: rawKind === 'tape' ? 'tape' : 'video',
+          title: String(data.title || 'Untitled Video'),
+          description: String(data.description || ''),
+          authorName: String(data.authorName || 'Classmate'),
+          category: data.category ? String(data.category) : undefined,
+          videoUrl: data.videoUrl ? String(data.videoUrl) : undefined,
+        });
+      });
+      postsSnap?.docs.forEach((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const text = String(data.text || data.content || data.caption || '');
+        if (!text && !data.title) return;
+        collected.push({
+          id: d.id,
+          kind: 'post',
+          title: String(data.title || text.slice(0, 64) || 'Campus Post'),
+          description: text,
+          authorName: String(data.authorName || 'Classmate'),
+          category: data.subject ? String(data.subject) : data.category ? String(data.category) : 'Feed',
+        });
+      });
+      setAnalyzerItems(collected);
+      setAnalyzerLoadedOnce(true);
+    } finally {
+      setAnalyzerLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'analyzer' && !analyzerLoadedOnce && profile?.classId) {
+      void loadAnalyzerMedia();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, profile?.classId]);
+
+  const runAnalyzerPrompt = (
+    itemTitle: string,
+    itemContent: string,
+    itemKind: string,
+    action: 'summary' | 'notes' | 'quiz' | 'deep'
+  ) => {
+    playTap();
+    const safeBody = itemContent.trim() || '(No extra description provided — infer insights from the title/URL.)';
+    let prompt = '';
+    if (action === 'summary') {
+      prompt = `Analyze this campus ${itemKind} titled "${itemTitle}".\nDetails / Link: ${safeBody}\n\nProvide:\n1. 📌 A crisp 3-sentence summary\n2. ⭐ 4–5 key takeaways\n3. 💡 Why it matters for students`;
+    } else if (action === 'notes') {
+      prompt = `Create structured study notes for this campus ${itemKind} titled "${itemTitle}".\nDetails / Link: ${safeBody}\n\nProvide:\n- Core concepts & definitions\n- Real-world examples\n- Quick memory tips / formulas if applicable`;
+    } else if (action === 'quiz') {
+      prompt = `Based on this campus ${itemKind} titled "${itemTitle}".\nDetails / Link: ${safeBody}\n\nCreate a fun **3-Question Multiple-Choice Quiz** (A–D) to test my understanding, with the answer key hidden/listed neatly at the bottom with brief explanations!`;
+    } else {
+      prompt = `Perform a deep full-app analysis on this ${itemKind}: "${itemTitle}".\nDetails / URL / Transcript: ${safeBody}\n\nBreak down the main message, educational value, potential questions to ask in a Daily Poll, and recommended next steps to explore inside the app.`;
+    }
+    setActiveTab('chat');
+    void sendToAssistant(prompt);
+  };
   const [imgRatio, setImgRatio] = useState<AiMediaAspectRatio>('1:1');
   const [imgBusy, setImgBusy] = useState(false);
   const [imgError, setImgError] = useState('');
@@ -1005,8 +1120,8 @@ export function AiBuddyScreen({
         </div>
       </div>
 
-      {/* 3 Simple Mode Tabs */}
-      <div className="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs">
+      {/* 4 Mode Tabs */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs">
         <button
           type="button"
           onClick={() => {
@@ -1073,6 +1188,21 @@ export function AiBuddyScreen({
           >
             {quotaLoading ? '…' : `${videosLeft}/${AI_DAILY_VIDEO_LIMIT}`}
           </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            playTap();
+            setActiveTab('analyzer');
+          }}
+          className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-all ${
+            activeTab === 'analyzer'
+              ? 'madss-gradient text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <ScanSearch className="h-4 w-4" />
+          <span>Analyzer</span>
         </button>
       </div>
 
@@ -1897,6 +2027,244 @@ export function AiBuddyScreen({
               </p>
             </div>
           )}
+        </section>
+      )}
+
+      {/* ===================== APP ANALYZER TAB (VIDEOS, TAPES & POSTS) ===================== */}
+      {activeTab === 'analyzer' && (
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 space-y-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="h-10 w-10 rounded-2xl madss-gradient text-white flex items-center justify-center shrink-0">
+                <ScanSearch className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-display text-base sm:text-lg font-extrabold">
+                  Video, Tape &amp; App Analyzer
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Mork can inspect campus videos, short tapes, feed posts, or any external video URL / study text.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                void loadAnalyzerMedia();
+              }}
+              disabled={analyzerLoading}
+              className="min-h-[38px] px-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <RotateCcw className={`h-3.5 w-3.5 ${analyzerLoading ? 'animate-spin' : ''}`} />
+              Refresh Library
+            </button>
+          </div>
+
+          {/* Custom Video URL / Tape Description / Study Content Analyzer */}
+          <div className="rounded-2xl bg-gradient-to-br from-indigo-500/5 via-cyan-500/5 to-teal-500/5 border border-indigo-500/20 p-4 space-y-3">
+            <p className="text-xs font-extrabold text-indigo-700 dark:text-cyan-300 flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5" />
+              Analyze Any Video Link, Tape Transcript, or Homework Note
+            </p>
+            <textarea
+              rows={3}
+              value={analyzerCustomInput}
+              onChange={(e) => setAnalyzerCustomInput(e.target.value)}
+              placeholder="Paste a YouTube/video link, tape caption, class notes, or question you want Mork to analyze..."
+              className="w-full rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 p-3 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/40 resize-none"
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!analyzerCustomInput.trim()}
+                onClick={() =>
+                  runAnalyzerPrompt(
+                    'Custom Video / Link / Note',
+                    analyzerCustomInput,
+                    'video or study item',
+                    'summary'
+                  )
+                }
+                className="min-h-[36px] px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-xs font-bold"
+              >
+                📌 Summarize &amp; Key Takeaways
+              </button>
+              <button
+                type="button"
+                disabled={!analyzerCustomInput.trim()}
+                onClick={() =>
+                  runAnalyzerPrompt(
+                    'Custom Video / Link / Note',
+                    analyzerCustomInput,
+                    'video or study item',
+                    'notes'
+                  )
+                }
+                className="min-h-[36px] px-3 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-45 text-white text-xs font-bold"
+              >
+                🧠 Concepts &amp; Study Notes
+              </button>
+              <button
+                type="button"
+                disabled={!analyzerCustomInput.trim()}
+                onClick={() =>
+                  runAnalyzerPrompt(
+                    'Custom Video / Link / Note',
+                    analyzerCustomInput,
+                    'video or study item',
+                    'quiz'
+                  )
+                }
+                className="min-h-[36px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-slate-950 text-xs font-extrabold"
+              >
+                ❓ 3-Question Quiz
+              </button>
+              <button
+                type="button"
+                disabled={!analyzerCustomInput.trim()}
+                onClick={() =>
+                  runAnalyzerPrompt(
+                    'Custom Video / Link / Note',
+                    analyzerCustomInput,
+                    'video or study item',
+                    'deep'
+                  )
+                }
+                className="min-h-[36px] px-3 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 disabled:opacity-45 text-xs font-bold"
+              >
+                Full Deep Analysis
+              </button>
+            </div>
+          </div>
+
+          {/* Filter Chips */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: `All App Content (${analyzerItems.length})` },
+                { id: 'video', label: 'Videos' },
+                { id: 'tape', label: 'Tapes' },
+                { id: 'post', label: 'Feed Posts' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  playTap();
+                  setAnalyzerFilter(f.id);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                  analyzerFilter === f.id
+                    ? 'madss-gradient text-white shadow-sm'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Campus Content List */}
+          {analyzerLoading ? (
+            <div className="py-10 text-center space-y-2">
+              <Loader2 className="h-6 w-6 animate-spin mx-auto text-indigo-500" />
+              <p className="text-xs font-semibold text-slate-500">Scanning campus videos, tapes &amp; posts…</p>
+            </div>
+          ) : (() => {
+            const filtered = analyzerItems.filter((it) =>
+              analyzerFilter === 'all' ? true : it.kind === analyzerFilter
+            );
+            if (filtered.length === 0) {
+              return (
+                <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center space-y-1.5">
+                  <PlayCircle className="h-8 w-8 mx-auto text-slate-400" />
+                  <p className="text-sm font-bold">No matching campus items found yet</p>
+                  <p className="text-xs text-slate-500">
+                    Upload a video/tape or post in the feed — or paste any link/text into the box above for instant AI analysis!
+                  </p>
+                </div>
+              );
+            }
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {filtered.map((item) => (
+                  <div
+                    key={`${item.kind}-${item.id}`}
+                    className="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
+                            item.kind === 'tape'
+                              ? 'bg-pink-500/15 text-pink-600 dark:text-pink-300'
+                              : item.kind === 'video'
+                                ? 'bg-indigo-500/15 text-indigo-600 dark:text-cyan-300'
+                                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          {item.kind === 'post' ? <FileText className="h-3 w-3" /> : <PlayCircle className="h-3 w-3" />}
+                          {item.kind}
+                        </span>
+                        <span className="text-[11px] text-slate-500 truncate">by {item.authorName}</span>
+                      </div>
+                      <h3 className="font-display text-sm font-bold line-clamp-1">{item.title}</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
+                        {item.description || item.videoUrl || 'Tap a quick action below for Mork to analyze this item.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAnalyzerPrompt(
+                            item.title,
+                            [item.description, item.videoUrl].filter(Boolean).join('\n'),
+                            item.kind,
+                            'summary'
+                          )
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold"
+                      >
+                        📌 Summarize &amp; Key Takeaways
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAnalyzerPrompt(
+                            item.title,
+                            [item.description, item.videoUrl].filter(Boolean).join('\n'),
+                            item.kind,
+                            'notes'
+                          )
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[10px] font-bold inline-flex items-center gap-1"
+                      >
+                        <BookOpen className="h-3 w-3" />
+                        Concepts &amp; Study Notes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAnalyzerPrompt(
+                            item.title,
+                            [item.description, item.videoUrl].filter(Boolean).join('\n'),
+                            item.kind,
+                            'quiz'
+                          )
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-extrabold"
+                      >
+                        ❓ 3-Question Quiz
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </section>
       )}
 
