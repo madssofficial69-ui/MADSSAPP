@@ -331,7 +331,7 @@ const ENTRY_SHOP_ITEMS: ShopItem[] = ENTRY_ANIMATIONS.map((e) => ({
   previewClass: e.previewClass,
 }));
 
-// 520 Coin-Shop Mork 3D AI Buddies (neko is starter free; 519 unlockable with Coins)
+// 12 Handcrafted 3D Mork AI Skins (neko is starter free; 11 unlockable with Coins)
 export const MORK_SHOP_ITEMS: ShopItem[] = MORK_BUDDIES.map((b) => ({
   id: `mork-${b.id}`,
   name: b.id === 'neko' ? 'Neko-Mork (Starter)' : b.name,
@@ -347,7 +347,6 @@ export const VALID_MORK_IDS = {
   has: (id: string) => isValidMorkId(id),
 };
 
-// Total: 685+ items including 520 Mork 3D AI Buddies!
 export const SHOP_ITEMS: ShopItem[] = [
   ...MORK_SHOP_ITEMS,
   ...ENTRY_SHOP_ITEMS,

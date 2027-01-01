@@ -92,6 +92,7 @@ import { HomeScreen } from './screens/HomeScreen';
 import { AccountSetupModal } from './components/AccountSetupModal';
 import { CommandPalette } from './components/CommandPalette';
 import { MorkCompanion } from './components/MorkCompanion';
+import { PetBattleArena3D, type PetFightOpponent } from './components/PetBattleArena3D';
 
 const AiBuddyScreen = lazy(() => import('./screens/AiBuddyScreen').then((m) => ({ default: m.AiBuddyScreen })));
 const PlannerScreen = lazy(() => import('./screens/PlannerScreen').then((m) => ({ default: m.PlannerScreen })));
@@ -239,7 +240,20 @@ function AuthenticatedShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [morkPrompt, setMorkPrompt] = useState<string | null>(null);
   const [tabHiddenBlur, setTabHiddenBlur] = useState(false);
+  const [petFightModal, setPetFightModal] = useState<{ open: boolean; opponent: PetFightOpponent | null }>({
+    open: false,
+    opponent: null,
+  });
   const pendingFollowCount = follow.incomingPending.length;
+
+  useEffect(() => {
+    const onOpenPetFight = (e: Event) => {
+      const detail = (e as CustomEvent<PetFightOpponent | null>).detail ?? null;
+      setPetFightModal({ open: true, opponent: detail });
+    };
+    window.addEventListener('madss:open-pet-fight', onOpenPetFight);
+    return () => window.removeEventListener('madss:open-pet-fight', onOpenPetFight);
+  }, []);
   const {
     members,
     announcements,
@@ -1055,9 +1069,24 @@ function AuthenticatedShell() {
       {/* Right-Edge Ergonomic Vertical Scroll Rail (Phone & PC) */}
       <RightEdgeScrollRail />
 
+      {/* Global 3D Pet Fight Arena Overlay */}
+      {petFightModal.open && (
+        <PetBattleArena3D
+          members={members}
+          initialOpponent={petFightModal.opponent}
+          onClose={() => setPetFightModal({ open: false, opponent: null })}
+        />
+      )}
+
       {/* Active Live Multiplayer Match Overlay (Fullscreen + 9:16 & 16:9 support) */}
       {activeLiveMatch && (
-        activeLiveMatch.gameId === 'racing3d' ? (
+        activeLiveMatch.gameId === 'petfight' ? (
+          <PetBattleArena3D
+            members={members}
+            roomId={activeLiveMatch.roomId}
+            onClose={closeLiveMatch}
+          />
+        ) : activeLiveMatch.gameId === 'racing3d' ? (
           <GameViewportShell
             title={activeLiveMatch.gameTitle || 'Nitro Circuit 3D Racing'}
             accentColor="cyan"

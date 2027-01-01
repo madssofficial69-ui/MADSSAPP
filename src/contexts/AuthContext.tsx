@@ -81,7 +81,11 @@ interface AuthContextValue {
     role?: UserRole;
     section?: SectionColorId | string;
   }) => Promise<void>;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: (opts?: {
+    loginHint?: string;
+    role?: UserRole;
+    section?: SectionColorId | string;
+  }) => Promise<void>;
   sendResetEmail: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -513,9 +517,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithGoogle = useCallback(async (opts?: {
+    loginHint?: string;
+    role?: UserRole;
+    section?: SectionColorId | string;
+  }) => {
     const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
+    const customParams: Record<string, string> = { prompt: 'select_account' };
+    const cleanHint = (opts?.loginHint ?? '').trim().toLowerCase();
+    if (cleanHint && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanHint)) {
+      customParams.login_hint = cleanHint;
+    }
+    provider.setCustomParameters(customParams);
     const cred = await signInWithPopup(auth, provider);
     const gUser = cred.user;
     const isBannedEmail = await checkIfEmailBanned(gUser.email);
@@ -539,6 +552,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const rawName = (gUser.displayName || gUser.email?.split('@')[0] || 'MADSS Member').trim();
     const safeName = rawName.slice(0, 40) || 'MADSS Member';
+    const chosenRole: UserRole =
+      opts?.role === 'teacher' || opts?.role === 'leader' ? opts.role : 'student';
+    const chosenSection = (opts?.section ?? 'Blue').trim().slice(0, 10) || 'Blue';
 
     if (!hasUser || !hasPriv) {
       const batch = writeBatch(db);
@@ -549,8 +565,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           uid: gUid,
           displayName: safeName,
           avatarId: 'indigo-owl' as AvatarId,
-          role: 'student',
-          section: 'Blue',
+          role: chosenRole,
+          section: chosenSection,
           equippedMork: 'neko',
           joinCode: DEFAULT_SCHOOL_JOIN_CODE,
           joinedAt: now,
@@ -560,10 +576,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           uid: gUid,
           displayName: safeName,
           avatarId: 'indigo-owl' as AvatarId,
-          role: 'student',
+          role: chosenRole,
           classId: DEFAULT_SCHOOL_ID,
           grade: 'School',
-          section: 'Blue',
+          section: chosenSection,
           equippedMork: 'neko',
           xp: 0,
           level: 1,
@@ -1033,9 +1049,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const userRef = doc(db, 'users', targetUid);
         const snap = await getDoc(userRef);
         if (!snap.exists()) {
-          return { ok: false, message: 'Member account not found.' };
+          return { ok: false, message: 'Member account not found in directory.' };
         }
-        const current = Math.max(0, Math.round(Number(snap.data().coins) || 0));
+        const data = snap.data() ?? {};
+        const current = Math.max(0, Math.round(Number(data.coins) || 0));
         const nextCoins = Math.min(999999999, current + safeAmt);
         await updateDoc(userRef, {
           coins: nextCoins,
@@ -1044,17 +1061,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logHistoryEvent({
           category: 'shop',
           title: `Gifted ${safeAmt.toLocaleString()} coins`,
-          subtitle: `To ${snap.data().displayName || targetUid}`,
+          subtitle: `To ${data.displayName || targetUid}`,
           meta: 'admin-gift',
         });
         return {
           ok: true,
           newBalance: nextCoins,
-          message: `Donated ${safeAmt.toLocaleString()} coins! New balance: ${nextCoins.toLocaleString()}.`,
+          message: `Sent ${safeAmt.toLocaleString()} coins to ${String(data.displayName || 'member')}! Balance: ${current.toLocaleString()} → ${nextCoins.toLocaleString()}.`,
         };
       } catch (err) {
-        const info = handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`, true);
-        return { ok: false, message: info.error || 'Could not donate coins.' };
+        const raw = err instanceof Error ? err.message : String(err);
+        handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`, true);
+        if (/permission/i.test(raw)) {
+          return { ok: false, message: 'Permission denied — please try again after signing in with an admin Gmail account.' };
+        }
+        return { ok: false, message: raw || 'Could not donate coins.' };
       }
     },
     [profile, isAdmin]

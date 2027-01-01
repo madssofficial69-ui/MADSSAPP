@@ -89,6 +89,11 @@ export const LIVE_GAMES_META: Record<string, { title: string; subtitle: string; 
     subtitle: 'Play 1v1 Chess with a friend or challenge GM/IM bots!',
     prefix: 'match-chess',
   },
+  petfight: {
+    title: '3D Pet Fight Arena',
+    subtitle: 'Battle friends in 3D with your customized Apex Pet & 3D Avatar!',
+    prefix: 'petfight',
+  },
 };
 
 export function getInviteGameMeta(gameId: string, customTitle?: string) {
@@ -325,7 +330,7 @@ export function GameInviteProvider({ children }: { children: React.ReactNode }) 
           >
             <div className="flex items-start gap-3">
               <div className="h-10 w-10 shrink-0 rounded-xl bg-blue-700 text-white flex items-center justify-center">
-                {topIncoming.gameId === 'racing3d' ? (
+                {topIncoming.gameId === 'racing3d' || topIncoming.gameId === 'petfight' ? (
                   <Swords className="h-5 w-5" />
                 ) : (
                   <Brain className="h-5 w-5" />
@@ -333,11 +338,13 @@ export function GameInviteProvider({ children }: { children: React.ReactNode }) 
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                  {topIncoming.gameId === 'racing3d'
-                    ? '3D Car Race Invite · Same Server'
-                    : topIncoming.gameId === 'quizarena'
-                      ? 'Live Quiz Challenge · Team Match'
-                      : 'Friend Game Challenge · 1v1 Match'}
+                  {topIncoming.gameId === 'petfight'
+                    ? '3D Pet Fight Challenge · Apex Arena'
+                    : topIncoming.gameId === 'racing3d'
+                      ? '3D Car Race Invite · Same Server'
+                      : topIncoming.gameId === 'quizarena'
+                        ? 'Live Quiz Challenge · Team Match'
+                        : 'Friend Game Challenge · 1v1 Match'}
                 </p>
                 <p className="text-sm font-bold truncate">
                   {topIncoming.fromName} invited you to {topIncoming.gameTitle}

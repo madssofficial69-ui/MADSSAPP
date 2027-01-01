@@ -390,7 +390,7 @@ export const RewardsShopPanel: React.FC = () => {
                 setSearch(e.target.value);
                 setShopPage(1);
               }}
-              placeholder={`Search ${SHOP_ITEMS.length} shop items (520 Mork buddies, frames, badges, banners...)`}
+              placeholder={`Search ${SHOP_ITEMS.length} shop items (112 3D skins, frames, badges, banners...)`}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-8 text-xs font-medium text-slate-900 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:ring-indigo-900/40"
             />
             {search && (
@@ -530,7 +530,7 @@ export const RewardsShopPanel: React.FC = () => {
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {CARD_PACKS.map((pack) => {
-              const canAfford = profile.coins >= CARD_PACK_COST;
+              const canAfford = isAdmin || profile.coins >= CARD_PACK_COST;
               return (
                 <div
                   key={pack.id}
@@ -553,7 +553,7 @@ export const RewardsShopPanel: React.FC = () => {
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-slate-800">
                     <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-400">
-                      <Coins className="h-3.5 w-3.5" /> {CARD_PACK_COST} Coins
+                      <Coins className="h-3.5 w-3.5" /> {isAdmin ? '∞ Unlimited' : `${CARD_PACK_COST} Coins`}
                     </span>
                     <button
                       type="button"
@@ -850,7 +850,7 @@ export const RewardsShopPanel: React.FC = () => {
 
                     <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
                       <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-600 dark:text-amber-400">
-                        <Coins className="h-3.5 w-3.5" /> {item.price}
+                        <Coins className="h-3.5 w-3.5" /> {isAdmin ? '∞ Free' : item.price}
                       </span>
 
                       <div className="flex items-center gap-1.5">

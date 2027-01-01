@@ -52,7 +52,7 @@ export function HomeScreen({
   onGoToChats,
   onOpenTab,
 }: HomeScreenProps) {
-  const { profile, privateData, classroom, awardXpAndCoins } = useAuth();
+  const { profile, privateData, classroom, isAdmin, awardXpAndCoins } = useAuth();
   const isTeacher = canModerate(profile);
 
   const [actionError, setActionError] = useState<string | null>(null);
@@ -289,7 +289,7 @@ export function HomeScreen({
             <Coins className="h-4 w-4 text-amber-500" />
           </div>
           <p className="mt-2 font-display text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
-            {formatCoins(profile?.coins ?? 0)}
+            {formatCoins(profile?.coins ?? 0, isAdmin)}
           </p>
           <p className="mt-0.5 text-[10px] text-amber-600 dark:text-amber-400 font-semibold truncate">
             Frames, Entry FX &amp; SFX
@@ -450,7 +450,7 @@ export function HomeScreen({
             <div className="space-y-2 text-xs">
               {[
                 { label: '⚡ Current Total XP', val: `${xp.toLocaleString()} XP` },
-                { label: '🪙 Wallet Coins', val: formatCoins(profile?.coins ?? 0) },
+                { label: '🪙 Wallet Coins', val: formatCoins(profile?.coins ?? 0, isAdmin) },
                 { label: '🔥 Active Study Streak', val: `${profile?.streak ?? 0} days` },
                 {
                   label: '✅ Daily Missions Completed',

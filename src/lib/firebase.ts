@@ -77,22 +77,37 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
-export function friendlyAuthError(err: unknown): string {
+export function isGmailAddress(email: string): boolean {
+  return /@(gmail|googlemail)\.com$/i.test(email.trim());
+}
+
+export function friendlyAuthError(err: unknown, opts?: { email?: string }): string {
   const code = (err as { code?: string })?.code ?? '';
+  const email = (opts?.email ?? '').trim().toLowerCase();
+  const gmail = Boolean(email && isGmailAddress(email));
   switch (code) {
     case 'auth/operation-not-allowed':
-      return 'Email/password sign-up is turned off right now. Please tap "Continue with Gmail (Google)" above.';
+      return 'Email/password sign-in is not turned on in Firebase Console yet. Use "Continue with Google / Gmail" above for instant login.';
     case 'auth/popup-blocked':
-      return 'Your browser blocked the Gmail popup. Allow popups for this site and tap "Continue with Gmail (Google)" again.';
+      return 'Your browser blocked the Google sign-in popup. Allow popups for this site and try again.';
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
-      return 'Gmail sign-in window was closed before finishing. Tap the button to try again.';
+      return 'Google sign-in window was closed before finishing. Tap the button to try again.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `Sign-in domain (${host}) needs to be added in Firebase Console → Authentication → Settings → Authorized domains.`;
+    }
+    case 'auth/account-exists-with-different-credential':
+      return 'This email already uses Google sign-in. Tap "Continue with Google / Gmail" above.';
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
-      return 'Incorrect email or password. If you signed up with Gmail, tap "Continue with Gmail (Google)" above.';
+      if (gmail) {
+        return 'This Gmail account uses Google sign-in instead of a password. Tap "Continue with Google / Gmail" above.';
+      }
+      return 'Incorrect email or password. Double-check your details, or tap "Create Account" to register.';
     case 'auth/email-already-in-use':
-      return 'That email address is already registered. Try logging in or reset your password.';
+      return 'That email address is already registered. Switch to "Sign In" or use "Continue with Google / Gmail" above.';
     case 'auth/weak-password':
       return 'Please choose a password with at least 6 characters.';
     case 'auth/invalid-email':

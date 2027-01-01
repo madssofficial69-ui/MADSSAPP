@@ -45,7 +45,7 @@ service cloud.firestore {
       return hasUserDoc() && myUserData().role == 'teacher';
     }
     function isDeveloperAccount() {
-      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email.lower() in [
+      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() in [
         'madssofficial69@gmail.com',
         'samplayz356@gmail.com',
         'samplay356@gmail.com',
@@ -53,7 +53,7 @@ service cloud.firestore {
       ];
     }
     function isSuperAdminEmail() {
-      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email.lower() in [
+      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() in [
         'deepsaiofficial@gmail.com',
         'madssofficial69@gmail.com',
         'samplayz356@gmail.com',
@@ -61,7 +61,7 @@ service cloud.firestore {
       ];
     }
     function isSuggestionRecipient() {
-      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email.lower() in [
+      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() in [
         'samplayz356@gmail.com',
         'samplay356@gmail.com',
         'madssofficial69@gmail.com'
@@ -765,83 +765,92 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isValidId(uid) && isValidUser(incoming())
+      allow update: if isValidId(uid)
         && incoming().uid == existing().uid
-        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (
-            isOwner(uid) && isNotBanned()
-            && incoming().role in ['student', 'leader', 'teacher']
-            && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
-            && (!('isAdmin' in incoming()) || incoming().isAdmin == ('isAdmin' in existing() && existing().isAdmin == true) || isSuperAdminEmail())
-            && (!('equippedBadge' in incoming()) || incoming().equippedBadge != 'developer' || ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
-            && (
-              // Action 1: Full Profile, Character, Role/Section, 3D Mork, Pet, Developer badge claim, E2EE public key & theme edit
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'displayName', 'avatarId', 'photoUrl', 'bannerId', 'bio',
-                'statusText', 'statusEmoji', 'accentColor', 'pronouns',
-                'favoriteSubject', 'role', 'section', 'isPrivate', 'theme',
-                'equippedFrame', 'equippedBadge', 'equippedEntry', 'equippedMork',
-                'petSpeciesId', 'petNickname', 'petStage', 'petAccessory',
-                'isDeveloper', 'isAdmin', 'e2eePublicKey',
-                'hideOnlineStatus', 'hideReadReceipts', 'hideTypingIndicator',
-                'allowCalls', 'allowStoryReplies', 'hideLevelCoins', 'allowVideoComments',
-                'defaultPostAudience', 'defaultStoryAudience', 'defaultTapeAudience', 'defaultVideoAudience', 'updatedAt'
-              ]) ||
-              // Action 1b: E2EE public key publish/rotation
-              incoming().diff(existing()).affectedKeys().hasOnly(['e2eePublicKey', 'updatedAt']) ||
-              // Action 2: Join verified class (requires matching member doc created atomically in batch)
-              (
-                incoming().classId != ''
-                && incoming().diff(existing()).affectedKeys().hasOnly(['classId', 'grade', 'section', 'updatedAt'])
-                && existsAfter(/databases/$(database)/documents/classes/$(incoming().classId)/members/$(uid))
-              ) ||
-              // Action 3: Update bounded XP/Level/Streak & spend/earn Coins (regular users strictly capped)
-              (
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'xp', 'level', 'coins', 'streak', 'lastStreakDate',
-                  'equippedFrame', 'equippedBadge', 'equippedEntry', 'equippedMork', 'bannerId', 'updatedAt'
-                ])
-                && incoming().xp >= existing().xp && incoming().xp <= existing().xp + 250 && incoming().xp <= 999999999
-                && incoming().coins >= 0 && incoming().coins <= existing().coins + 120 && incoming().coins <= 999999999
-                && incoming().level >= existing().level && incoming().level <= existing().level + 5 && incoming().level <= 500
-                && incoming().streak >= existing().streak && incoming().streak <= existing().streak + 1
-              )
-            )
-          ) ||
-          // Action 5: Verified teacher ban / unban (cannot ban self, developers, or admins)
-          (
-            isModerator()
-            && uid != request.auth.uid
-            && !('isDeveloper' in existing() && existing().isDeveloper == true)
-            && !('isAdmin' in existing() && existing().isAdmin == true)
-            && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true))
-            && incoming().role == existing().role
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'banned', 'banReason', 'bannedBy', 'bannedAtMs', 'updatedAt'
-            ])
-          ) ||
-          // Action 6: Admin ban / unban ANY non-self user (only super-admins can ban other admins)
-          (
-            isAdmin()
-            && uid != request.auth.uid
-            && (!('isAdmin' in existing() && existing().isAdmin == true) || isSuperAdminEmail())
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'banned', 'banReason', 'bannedBy', 'bannedAtMs', 'updatedAt'
-            ])
-          ) ||
-          // Action 7: Admin donate coins to any user
+          // Fast-path Action 7: Admin donate coins to any user (strictly coins + updatedAt only)
           (
             isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'updatedAt'])
             && incoming().coins is int && incoming().coins >= 0 && incoming().coins <= 999999999
           ) ||
-          // Action 8: Super-admin grant or revoke admin access
           (
-            isSuperAdminEmail()
-            && uid != request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['isAdmin', 'updatedAt'])
+            isValidUser(incoming())
+            && incoming().createdAt == existing().createdAt
+            && (
+              (
+                isOwner(uid) && isNotBanned()
+                && incoming().role in ['student', 'leader', 'teacher']
+                && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
+                && (!('isAdmin' in incoming()) || incoming().isAdmin == ('isAdmin' in existing() && existing().isAdmin == true) || isSuperAdminEmail())
+                && (!('equippedBadge' in incoming()) || incoming().equippedBadge != 'developer' || ('isDeveloper' in existing() && existing().isDeveloper == true) || isDeveloperAccount())
+                && (
+                  // Action 1: Full Profile, Character, Role/Section, 3D Mork, Pet, Developer badge claim, E2EE public key & theme edit
+                  incoming().diff(existing()).affectedKeys().hasOnly([
+                    'displayName', 'avatarId', 'photoUrl', 'bannerId', 'bio',
+                    'statusText', 'statusEmoji', 'accentColor', 'pronouns',
+                    'favoriteSubject', 'role', 'section', 'isPrivate', 'theme',
+                    'equippedFrame', 'equippedBadge', 'equippedEntry', 'equippedMork',
+                    'petSpeciesId', 'petNickname', 'petStage', 'petAccessory',
+                    'isDeveloper', 'isAdmin', 'e2eePublicKey',
+                    'hideOnlineStatus', 'hideReadReceipts', 'hideTypingIndicator',
+                    'allowCalls', 'allowStoryReplies', 'hideLevelCoins', 'allowVideoComments',
+                    'defaultPostAudience', 'defaultStoryAudience', 'defaultTapeAudience', 'defaultVideoAudience', 'updatedAt'
+                  ]) ||
+                  // Action 1b: E2EE public key publish/rotation
+                  incoming().diff(existing()).affectedKeys().hasOnly(['e2eePublicKey', 'updatedAt']) ||
+                  // Action 2: Join verified class (requires matching member doc created atomically in batch)
+                  (
+                    incoming().classId != ''
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['classId', 'grade', 'section', 'updatedAt'])
+                    && existsAfter(/databases/$(database)/documents/classes/$(incoming().classId)/members/$(uid))
+                  ) ||
+                  // Action 3: Update bounded XP/Level/Streak & spend/earn Coins (regular users strictly capped; admins unrestricted within int ceiling)
+                  (
+                    incoming().diff(existing()).affectedKeys().hasOnly([
+                      'xp', 'level', 'coins', 'streak', 'lastStreakDate',
+                      'equippedFrame', 'equippedBadge', 'equippedEntry', 'equippedMork', 'bannerId', 'updatedAt'
+                    ])
+                    && (
+                      isAdmin() || (
+                        incoming().xp >= existing().xp && incoming().xp <= existing().xp + 250 && incoming().xp <= 999999999
+                        && incoming().coins >= 0 && incoming().coins <= existing().coins + 120 && incoming().coins <= 999999999
+                        && incoming().level >= existing().level && incoming().level <= existing().level + 5 && incoming().level <= 500
+                        && incoming().streak >= existing().streak && incoming().streak <= existing().streak + 1
+                      )
+                    )
+                  )
+                )
+              ) ||
+              // Action 5: Verified teacher ban / unban (cannot ban self, developers, or admins)
+              (
+                isModerator()
+                && uid != request.auth.uid
+                && !('isDeveloper' in existing() && existing().isDeveloper == true)
+                && !('isAdmin' in existing() && existing().isAdmin == true)
+                && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true))
+                && incoming().role == existing().role
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'banned', 'banReason', 'bannedBy', 'bannedAtMs', 'updatedAt'
+                ])
+              ) ||
+              // Action 6: Admin ban / unban ANY non-self user (only super-admins can ban other admins)
+              (
+                isAdmin()
+                && uid != request.auth.uid
+                && (!('isAdmin' in existing() && existing().isAdmin == true) || isSuperAdminEmail())
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'banned', 'banReason', 'bannedBy', 'bannedAtMs', 'updatedAt'
+                ])
+              ) ||
+              // Action 8: Super-admin grant or revoke admin access
+              (
+                isSuperAdminEmail()
+                && uid != request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['isAdmin', 'updatedAt'])
+              )
+            )
           )
         );
       allow delete: if isValidId(uid)

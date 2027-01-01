@@ -31,7 +31,7 @@ import { useSocial } from '../contexts/SocialContext';
 import { useGameInvites } from '../contexts/GameInviteContext';
 import { buildPetSvgDataUrl, getPetSpecies, normalizePetAccessoryId, normalizePetSpeciesId } from '../lib/avatarPet';
 import { getEntryAnimationDef } from '../lib/entryAnimations';
-import { playEmoteBlast, playEntryEffect, playPetRoar } from '../lib/sounds';
+import { playCoin, playEmoteBlast, playEntryEffect, playPetRoar } from '../lib/sounds';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import {
@@ -486,6 +486,34 @@ export function MemberProfileModal({
                 >
                   <Volume2 className="h-3 w-3" /> Emote
                 </button>
+                {!isMe && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playPetRoar(speciesId);
+                      onClose();
+                      window.dispatchEvent(
+                        new CustomEvent('madss:open-pet-fight', {
+                          detail: {
+                            id: `friend-${member.uid}`,
+                            uid: member.uid,
+                            name: member.displayName || 'Friend',
+                            isFriend: true,
+                            speciesId,
+                            petNickname: member.petNickname || petSpecies.name,
+                            stage: Math.max(1, Math.min(4, member.petStage ?? 2)),
+                            accessoryId: petAcc,
+                            morkId: member.equippedMork || 'neko',
+                            difficulty: 'pro',
+                          },
+                        })
+                      );
+                    }}
+                    className="h-8 px-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 hover:opacity-95 text-white text-[10px] font-black inline-flex items-center gap-1 shrink-0"
+                  >
+                    ⚔️ Fight
+                  </button>
+                )}
               </div>
             </div>
             {show3DPet && (
@@ -575,6 +603,7 @@ export function MemberProfileModal({
                   onClick={async () => {
                     setBusy(true);
                     const res = await donateCoinsToMember(member.uid, Number(giftAmount));
+                    if (res.ok) playCoin();
                     setAdminStatus(res.message);
                     setBusy(false);
                   }}
@@ -582,6 +611,25 @@ export function MemberProfileModal({
                 >
                   <Coins className="h-3.5 w-3.5" /> Gift Coins
                 </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[100, 1000, 10000].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      const res = await donateCoinsToMember(member.uid, preset);
+                      if (res.ok) playCoin();
+                      setAdminStatus(res.message);
+                      setBusy(false);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-amber-900 dark:text-amber-200 text-[10px] font-extrabold tabular-nums disabled:opacity-50"
+                  >
+                    +{preset >= 1000 ? `${preset / 1000}k` : preset}
+                  </button>
+                ))}
               </div>
               {(!member.isAdmin || viewerIsSuperAdmin) && (
                 <div className="space-y-1.5">

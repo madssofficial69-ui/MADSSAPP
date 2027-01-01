@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { friendlyAuthError } from '../lib/firebase';
+import { friendlyAuthError, isGmailAddress } from '../lib/firebase';
 import { playCorrect, playSwitch, playTap } from '../lib/sounds';
 import { SparkLabFooter } from '../components/SparkLabFooter';
 import {
@@ -43,15 +43,22 @@ export function AuthScreen() {
     setError(null);
   };
 
-  const handleGoogleSignIn = async () => {
+  const trimmedEmail = email.trim().toLowerCase();
+  const gmailEntered = isGmailAddress(trimmedEmail);
+
+  const handleGoogleSignIn = async (loginHint?: string) => {
     playTap();
     setError(null);
     setGoogleBusy(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle({
+        loginHint: loginHint || (gmailEntered ? trimmedEmail : undefined),
+        role: mode === 'signup' ? role : undefined,
+        section: mode === 'signup' ? section : undefined,
+      });
       playCorrect();
     } catch (err) {
-      setError(friendlyAuthError(err));
+      setError(friendlyAuthError(err, { email: loginHint || trimmedEmail }));
     } finally {
       setGoogleBusy(false);
     }
@@ -66,6 +73,13 @@ export function AuthScreen() {
       setError('Please enter a valid email address.');
       return;
     }
+
+    // Gmail accounts sign in and sign up directly via Google OAuth (no password error!)
+    if (isGmailAddress(cleaned)) {
+      await handleGoogleSignIn(cleaned);
+      return;
+    }
+
     if (password.length < 6) {
       setError('Password needs at least 6 characters.');
       return;
@@ -85,7 +99,7 @@ export function AuthScreen() {
       }
       playCorrect();
     } catch (err) {
-      setError(friendlyAuthError(err));
+      setError(friendlyAuthError(err, { email: cleaned }));
     } finally {
       setBusy(false);
     }
@@ -151,7 +165,7 @@ export function AuthScreen() {
             {/* Primary 1-Tap Google Button */}
             <button
               type="button"
-              onClick={handleGoogleSignIn}
+              onClick={() => void handleGoogleSignIn()}
               disabled={googleBusy || busy}
               className="w-full h-12 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:brightness-110 text-white font-extrabold text-sm flex items-center justify-center gap-2.5 shadow-[0_10px_25px_-6px_rgba(37,99,235,0.55)] transition-all active:scale-[0.98] disabled:opacity-60"
             >
@@ -217,24 +231,31 @@ export function AuthScreen() {
                 />
               </div>
 
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'signup' ? 'Create password (6+ chars)' : 'Password'}
-                  className="w-full h-11 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 pl-3.5 pr-11 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              {gmailEntered ? (
+                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 px-3 py-2 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>Gmail detected — no password needed. Continue below to open Google sign-in.</span>
+                </div>
+              ) : (
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === 'signup' ? 'Create password (6+ chars)' : 'Password'}
+                    className="w-full h-11 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 pl-3.5 pr-11 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              )}
 
               {mode === 'signup' && (
                 <div className="space-y-2.5 pt-1">
@@ -309,11 +330,15 @@ export function AuthScreen() {
                 disabled={busy || googleBusy}
                 className="w-full h-11 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-extrabold text-sm hover:opacity-95 active:scale-[0.98] transition-all disabled:opacity-50"
               >
-                {busy
+                {busy || googleBusy
                   ? 'Please wait...'
-                  : mode === 'signup'
-                    ? 'Create My Account'
-                    : 'Sign In'}
+                  : gmailEntered
+                    ? mode === 'signup'
+                      ? 'Create Account with Google'
+                      : 'Sign In with Google'
+                    : mode === 'signup'
+                      ? 'Create My Account'
+                      : 'Sign In'}
               </button>
             </form>
           </div>

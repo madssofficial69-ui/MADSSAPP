@@ -17,6 +17,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -73,6 +74,8 @@ export function AdminScreen({ members }: AdminScreenProps) {
 
   // Coin gifting
   const [giftAmounts, setGiftAmounts] = useState<Record<string, string>>({});
+  const [memberCoins, setMemberCoins] = useState<Record<string, number>>({});
+  const [giftStatus, setGiftStatus] = useState<Record<string, string>>({});
   const [banReasons, setBanReasons] = useState<Record<string, string>>({});
 
   // Email bans
@@ -97,6 +100,24 @@ export function AdminScreen({ members }: AdminScreenProps) {
     const unsubCfg = subscribeAppConfig((cfg) => setConfig(cfg));
     return unsubCfg;
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin || tab !== 'members') return;
+    let active = true;
+    getDocs(query(collection(db, 'users'), limit(120)))
+      .then((snap) => {
+        if (!active) return;
+        const map: Record<string, number> = {};
+        snap.forEach((d) => {
+          map[d.id] = Math.max(0, Math.round(Number(d.data().coins) || 0));
+        });
+        setMemberCoins(map);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, tab]);
 
   useEffect(() => {
     if (!isAdmin || tab !== 'emails') return;
@@ -186,8 +207,21 @@ export function AdminScreen({ members }: AdminScreenProps) {
     setBusyId(`gift_${member.uid}`);
     playTap();
     const res = await donateCoinsToMember(member.uid, amount);
-    if (res.ok) playCoin();
-    showToast(res.ok, res.ok ? `Gifted ${amount.toLocaleString()} coins to ${member.displayName}!` : res.message);
+    if (res.ok) {
+      playCoin();
+      if (typeof res.newBalance === 'number') {
+        setMemberCoins((prev) => ({ ...prev, [member.uid]: res.newBalance! }));
+      }
+      setGiftStatus((prev) => ({ ...prev, [member.uid]: res.message }));
+      window.setTimeout(() => {
+        setGiftStatus((prev) => {
+          const next = { ...prev };
+          delete next[member.uid];
+          return next;
+        });
+      }, 4500);
+    }
+    showToast(res.ok, res.message);
     setBusyId(null);
   };
 
@@ -543,6 +577,10 @@ export function AdminScreen({ members }: AdminScreenProps) {
                               Banned
                             </span>
                           )}
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10px] font-extrabold tabular-nums">
+                            <Coins className="h-2.5 w-2.5" />
+                            {m.isAdmin ? '∞ Unlimited' : (memberCoins[m.uid] ?? 0).toLocaleString()}
+                          </span>
                         </div>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono flex items-center gap-1.5 flex-wrap">
                           <span>{formatRoleLabel(m.role)}</span>
@@ -609,6 +647,11 @@ export function AdminScreen({ members }: AdminScreenProps) {
                         ))}
                       </div>
                     </div>
+                    {giftStatus[m.uid] && (
+                      <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                        ✓ {giftStatus[m.uid]}
+                      </p>
+                    )}
 
                     {/* Ban / Unban Controls */}
                     {canBanTarget && (
