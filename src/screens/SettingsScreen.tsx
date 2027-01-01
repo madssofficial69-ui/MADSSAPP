@@ -39,6 +39,7 @@ import {
   Volume2,
   VolumeX,
   Wifi,
+  X,
   Zap,
 } from 'lucide-react';
 import { AvatarStudioModal } from '../components/AvatarStudioModal';
@@ -359,6 +360,37 @@ export function SettingsScreen({
   };
 
   const [searchQuery, setSearchQuery] = useState('');
+  const qNorm = searchQuery.trim().toLowerCase();
+  const matchesSection = (keywords: string) => {
+    if (!qNorm) return true;
+    const tokens = qNorm.split(/\s+/).filter(Boolean);
+    const haystack = keywords.toLowerCase();
+    return tokens.every((tok) => haystack.includes(tok));
+  };
+
+  const showGuide = Boolean(onReplayTour) && matchesSection('mork interactive guide tour tutorial help');
+  const showCharacter = matchesSection('character studio avatar armor pose glow accessories');
+  const showSuggestionQuick = matchesSection('suggestion box idea feature bug admin notifications');
+  const showAppearance = matchesSection('appearance sound effects theme system light dark amoled studio accent color font density corner bubble neon glow loudness test pack preview');
+  const showPermissions = matchesSection('device permissions access microphone camera notifications geolocation location clipboard voice rate media autoplay data saver simple motion haptics vibration confetti combo low end fps font size home cards');
+  const showPrivacy = matchesSection('simple privacy controls presets open campus friends lock online status read receipts typing indicator blur screen guard coins level calls momentos disappearing chats app lock pin user id');
+  const showEncryption = matchesSection('end to end encryption vault e2ee zero knowledge fingerprint backup export restore rotate keys');
+  const showHistory = matchesSection('history quiz data reset seen quizzes clear mork activity log');
+  const showSecretPin = matchesSection('secret lock pin time capsules decoy cover future letters');
+  const showSuggestionsBox = matchesSection('suggestion box idea feature game bug design submit feedback admin notifications');
+  const showCloud = matchesSection('cloud security infrastructure madsslab storage tier zero knowledge');
+  const hasAnySectionMatch =
+    showGuide ||
+    showCharacter ||
+    showSuggestionQuick ||
+    showAppearance ||
+    showPermissions ||
+    showPrivacy ||
+    showEncryption ||
+    showHistory ||
+    showSecretPin ||
+    showSuggestionsBox ||
+    showCloud;
 
   return (
     <div className="max-w-3xl mx-auto space-y-5 pb-10">
@@ -377,11 +409,39 @@ export function SettingsScreen({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search all settings (e.g. sound, theme, permissions, PIN, privacy)..."
-          className="w-full h-11 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 pl-10 pr-4 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 shadow-sm"
+          className="w-full h-11 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 pl-10 pr-10 text-xs font-semibold text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 shadow-sm"
         />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            aria-label="Clear settings search"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
 
-      {onReplayTour && (
+      {!hasAnySectionMatch && (
+        <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-8 text-center space-y-3">
+          <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+            No settings match &ldquo;{searchQuery.trim()}&rdquo;
+          </p>
+          <p className="text-xs text-slate-500">
+            Try searching for theme, sound, permissions, privacy, encryption, or PIN.
+          </p>
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            className="min-h-[38px] px-4 rounded-xl madss-gradient text-white text-xs font-bold"
+          >
+            Clear Search
+          </button>
+        </div>
+      )}
+
+      {showGuide && (
         <section className="rounded-3xl bg-gradient-to-r from-indigo-600 via-violet-600 to-teal-500 p-4 text-white shadow-sm flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
@@ -398,7 +458,7 @@ export function SettingsScreen({
             type="button"
             onClick={() => {
               playTap();
-              onReplayTour();
+              onReplayTour?.();
             }}
             className="min-h-[38px] px-4 rounded-xl bg-white text-indigo-700 text-xs font-extrabold shadow-sm hover:bg-indigo-50"
           >
@@ -408,6 +468,7 @@ export function SettingsScreen({
       )}
 
       {/* Character Studio Quick Launcher */}
+      {showCharacter && (
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-2xl madss-gradient text-white flex items-center justify-center shrink-0">
@@ -431,8 +492,10 @@ export function SettingsScreen({
           Open Studio
         </button>
       </section>
+      )}
 
       {/* Suggestion Box Quick Launcher */}
+      {showSuggestionQuick && (
       <section className="rounded-3xl bg-gradient-to-r from-cyan-500/12 via-blue-500/12 to-indigo-500/12 border border-cyan-400/40 p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-cyan-500 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
@@ -456,8 +519,10 @@ export function SettingsScreen({
           Suggest an Idea
         </button>
       </section>
+      )}
 
       {/* Appearance & Audio */}
+      {showAppearance && (
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-4">
         <h2 className="font-display text-base font-bold">Appearance &amp; Sound Effects</h2>
 
@@ -961,8 +1026,10 @@ export function SettingsScreen({
           </div>
         </div>
       </section>
+      )}
 
       {/* Device Permissions & Access Controls */}
+      {showPermissions && (
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -1380,8 +1447,10 @@ export function SettingsScreen({
           </div>
         </div>
       </section>
+      )}
 
       {/* Simple 1-Tap Privacy Controls */}
+      {showPrivacy && (
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -1709,8 +1778,10 @@ export function SettingsScreen({
           </button>
         </div>
       </section>
+      )}
 
       {/* End-to-End Encryption Vault */}
+      {showEncryption && (
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -1839,8 +1910,10 @@ export function SettingsScreen({
           </button>
         </div>
       </section>
+      )}
 
       {/* Data, Quizzes & History */}
+      {showHistory && (
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-base font-bold">History &amp; Quiz Data</h2>
@@ -1904,8 +1977,10 @@ export function SettingsScreen({
           </button>
         </div>
       </section>
+      )}
 
       {/* Simple Secret Lock PIN for Time Capsules */}
+      {showSecretPin && (
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -2025,11 +2100,13 @@ export function SettingsScreen({
           Your PINs stay securely encrypted on this device only and are never uploaded.
         </p>
       </section>
+      )}
 
       {/* Suggestions & Ideas */}
-      <SuggestionsPanel />
+      {showSuggestionsBox && <SuggestionsPanel />}
 
       {/* Cloud Security & Infrastructure */}
+      {showCloud && (
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-3">
         <div className="flex items-center gap-2.5">
           <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
@@ -2058,6 +2135,7 @@ export function SettingsScreen({
           </p>
         </div>
       </section>
+      )}
 
       {/* Sign Out */}
       <button

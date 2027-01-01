@@ -357,6 +357,11 @@ function AuthenticatedShell() {
       playSwitch();
       playScreenSwoosh();
       triggerHaptic(8);
+      try {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      } catch {
+        // ignore scroll errors
+      }
     }
     setActiveTab(tab);
     setMoreDrawerOpen(false);
