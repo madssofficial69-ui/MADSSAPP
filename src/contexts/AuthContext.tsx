@@ -7,6 +7,7 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -549,17 +550,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (password.length < 6) {
         throw new Error('Password must be at least 6 characters.');
       }
-      const isBannedEmail = await checkIfEmailBanned(email);
-      if (isBannedEmail) {
-        throw new Error('This account has been permanently blocked from MADSSAPP.');
-      }
       const defaultName = email.split('@')[0] || 'Member';
       const cleanedName = (displayName ?? defaultName).trim().slice(0, 40) || defaultName;
       const chosenAvatar: AvatarId = avatarId ?? 'indigo-owl';
       const chosenRole: UserRole =
         role === 'teacher' || role === 'leader' ? role : 'student';
       const chosenSection = (section ?? 'Blue').trim().slice(0, 10) || 'Blue';
+
       const cred = await createUserWithEmailAndPassword(auth, email, password);
+      const isBannedEmail = await checkIfEmailBanned(cred.user.email || email);
+      if (isBannedEmail) {
+        await signOut(auth);
+        throw new Error('This account has been permanently blocked from MADSSAPP.');
+      }
+      updateProfile(cred.user, { displayName: cleanedName }).catch(() => {});
+
       const newUid = cred.user.uid;
       try {
         window.localStorage.setItem(`madss_needs_setup_${newUid}`, '1');

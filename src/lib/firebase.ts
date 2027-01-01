@@ -93,28 +93,28 @@ export function friendlyAuthError(
   const action = opts?.action ?? 'signin';
   switch (code) {
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is disabled in Firebase Console. Enable Authentication → Sign-in method → Email/Password in your Firebase project, or tap "Continue with Google / Gmail" above.';
+      return 'Email/Password sign-in is currently disabled in Firebase Console. Enable Authentication → Sign-in method → Email/Password in your Firebase project, or tap "Continue with Google" above.';
     case 'auth/popup-blocked':
       return 'Your browser blocked the Google sign-in popup. Allow popups for this site and try again.';
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
-      return 'Google sign-in window was closed before finishing. Tap the button to try again.';
+      return 'Google sign-in window was closed before finishing. Tap "Continue with Google" to try again.';
     case 'auth/unauthorized-domain': {
       const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
       return `Sign-in domain (${host}) needs to be added in Firebase Console → Authentication → Settings → Authorized domains.`;
     }
     case 'auth/account-exists-with-different-credential':
-      return 'This email already uses another sign-in method. Tap "Continue with Google / Gmail" above or use "Reset password" to set a password.';
+      return 'This email already uses Google sign-in. Tap "Continue with Google" above or use "Reset password?" to set a password.';
     case 'auth/user-not-found':
       if (action === 'reset') {
         return 'No account found with that email address. Switch to "Create Account" to sign up.';
       }
-      return 'No account found with that email address. Tap "Create Account" to sign up.';
+      return 'No account found with that email address. Tap "Create Account" to register.';
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
-      return 'Incorrect email or password. Use "Reset password" below to set or reset your password, or tap "Continue with Google / Gmail" above.';
+      return 'Incorrect email or password. Use "Reset password?" below to set or reset a password, or tap "Continue with Google" above.';
     case 'auth/email-already-in-use':
-      return 'That email address already has an account. Switch to "Sign In", tap "Reset password", or use "Continue with Google / Gmail".';
+      return 'That email address already has an account. Switch to "Sign In", tap "Reset password?", or use "Continue with Google".';
     case 'auth/weak-password':
       return 'Please choose a password with at least 6 characters.';
     case 'auth/missing-email':

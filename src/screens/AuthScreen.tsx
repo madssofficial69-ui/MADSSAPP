@@ -233,7 +233,7 @@ export function AuthScreen() {
                   <span className="grid h-6 w-6 place-items-center rounded-full bg-white text-xs font-black text-blue-700 shadow-sm">
                     G
                   </span>
-                  <span>Continue with Google / Gmail</span>
+                  <span>Continue with Google</span>
                   <ArrowRight className="h-4 w-4 opacity-90" />
                 </>
               )}
@@ -293,7 +293,7 @@ export function AuthScreen() {
                     </button>
                   </div>
                   <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Enter your email address and we will send a password reset link (this also lets you set a password if you created your account with Google).
+                    Enter your email address and we will send a password reset link (also lets you set a password if you signed in with Google).
                   </p>
                 </div>
 
@@ -326,7 +326,7 @@ export function AuthScreen() {
 
                 {showEmailSetupHelp && (
                   <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3 py-2 text-[11px] font-medium text-amber-900 dark:text-amber-200 space-y-1">
-                    <p className="font-bold">How to enable Email/Password login:</p>
+                    <p className="font-bold">Enable Email/Password in Firebase Console:</p>
                     <p>
                       Open Firebase Console → Project <strong>gen-lang-client-0571874734</strong> → Authentication → Sign-in method → Add new provider → <strong>Email/Password</strong> → Enable &amp; Save.
                     </p>
@@ -472,7 +472,7 @@ export function AuthScreen() {
 
                 {showEmailSetupHelp && (
                   <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3 py-2 text-[11px] font-medium text-amber-900 dark:text-amber-200 space-y-1">
-                    <p className="font-bold">How to enable Email/Password login:</p>
+                    <p className="font-bold">Enable Email/Password in Firebase Console:</p>
                     <p>
                       Open Firebase Console → Project <strong>gen-lang-client-0571874734</strong> → Authentication → Sign-in method → Add new provider → <strong>Email/Password</strong> → Enable &amp; Save.
                     </p>
