@@ -130,11 +130,10 @@ export function HomeScreen({
   const quickLaunch = [
     {
       id: 'lab',
-      title: 'Science LAB',
-      subtitle: 'Physics, Chemistry & Biology experiments',
+      title: 'Science Lab',
+      subtitle: 'Experiments matched to your grade',
       icon: FlaskConical,
       accent: 'from-cyan-600 to-teal-500',
-      badge: 'Phy · Chem · Bio',
     },
     {
       id: 'schoolwork',
@@ -142,23 +141,20 @@ export function HomeScreen({
       subtitle: `${pendingHomeworkCount} homework · ${announcements.length} notices`,
       icon: BookMarked,
       accent: 'from-indigo-600 to-blue-600',
-      badge: isTeacher ? 'Manage' : 'Board',
     },
     {
       id: 'learn',
-      title: 'Music Studio, Games & Quizzes',
-      subtitle: 'BandLab-style beat DAW, arcade & subjects',
+      title: 'Games & Studio',
+      subtitle: '3D racer, games, beats & quizzes',
       icon: Box,
       accent: 'from-slate-700 to-slate-900',
-      badge: 'Create',
     },
     {
       id: 'ai',
-      title: 'Mork AI Studio',
-      subtitle: 'Chat, voice, Indian languages & media',
+      title: 'Mork AI',
+      subtitle: 'Homework help, voice & ideas',
       icon: Bot,
       accent: 'from-emerald-600 to-cyan-600',
-      badge: 'Free AI',
     },
   ];
 
@@ -175,27 +171,21 @@ export function HomeScreen({
       >
         <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
           <div className="min-w-0">
-            <div className="text-xs sm:text-sm text-cyan-100/95 font-medium flex items-center gap-1.5 flex-wrap">
+            <div className="text-xs sm:text-sm text-cyan-100/90 font-medium flex items-center gap-1.5 flex-wrap">
               <span>{classroom?.name || 'MADSSAPP'}</span>
-              {(() => {
-                const sec = getSectionOption(profile?.section);
-                return (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white">
-                    <span className={`h-2 w-2 rounded-full ${sec.swatch}`} />
-                    {sec.label}
-                  </span>
-                );
-              })()}
-              <span>· {formatRoleLabel(profile?.role)}</span>
+              <span>·</span>
+              <span>{getSectionOption(profile?.section).label}</span>
+              <span>·</span>
+              <span>{formatRoleLabel(profile?.role)}</span>
             </div>
-            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2 flex-wrap">
+            <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-extrabold tracking-tight flex items-center gap-2 flex-wrap">
               <span className="truncate">{getGreeting()}, {profile?.displayName}</span>
               {profile?.isDeveloper && <VerifiedBadge compact label />}
             </h1>
             <p className="mt-1.5 text-sm text-blue-100/90">
               {pendingHomeworkCount === 0
-                ? 'All caught up! Open the Science LAB or race friends in 3D.'
-                : `${pendingHomeworkCount} homework ${pendingHomeworkCount === 1 ? 'task' : 'tasks'} ready inside School Work.`}
+                ? 'All caught up. Try a science experiment or race friends in 3D.'
+                : `${pendingHomeworkCount} homework ${pendingHomeworkCount === 1 ? 'task' : 'tasks'} waiting in School Work.`}
             </p>
           </div>
 
@@ -229,12 +219,8 @@ export function HomeScreen({
               <span>{rankInfo.current.emoji}</span>
               <span>
                 Level {level} · {rankInfo.current.title}
+                {boostActive ? (newYearBoost ? ' · 2× New Year XP' : ' · 2× XP') : ''}
               </span>
-              {boostActive && (
-                <span className="rounded-md bg-amber-400 text-slate-950 px-1.5 py-0.5 text-[10px] font-extrabold">
-                  {newYearBoost ? '🎉 2× New Year EXP' : '2× XP'}
-                </span>
-              )}
             </span>
             <span className="font-mono tabular-nums">
               {rankInfo.next
@@ -261,26 +247,21 @@ export function HomeScreen({
               key={item.id}
               type="button"
               onClick={() => (onOpenTab ? onOpenTab(item.id) : onGoToChats())}
-              className="group relative overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 p-4 text-left hover:border-cyan-500/70 transition-colors flex flex-col justify-between min-h-[126px]"
+              className="group relative overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 p-5 text-left hover:border-cyan-500/70 hover:shadow-sm transition-all flex flex-col justify-between min-h-[124px]"
             >
               <div className="flex items-start justify-between gap-2">
-                <div className={`h-10 w-10 rounded-xl bg-gradient-to-br ${item.accent} text-white flex items-center justify-center shrink-0 shadow-xs`}>
+                <div className={`h-11 w-11 rounded-xl bg-gradient-to-br ${item.accent} text-white flex items-center justify-center shrink-0 shadow-xs`}>
                   <Icon className="h-5 w-5" />
                 </div>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                  {item.badge}
-                </span>
+                <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-cyan-600 dark:group-hover:text-cyan-300 shrink-0 transition-transform group-hover:translate-x-0.5 mt-1" />
               </div>
-              <div className="mt-3 flex items-end justify-between gap-2">
-                <div className="min-w-0">
-                  <h2 className="font-display text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                    {item.title}
-                  </h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
-                    {item.subtitle}
-                  </p>
-                </div>
-                <ArrowRight className="h-4 w-4 text-slate-400 group-hover:text-cyan-600 dark:group-hover:text-cyan-300 shrink-0 transition-transform group-hover:translate-x-0.5" />
+              <div className="mt-4 min-w-0">
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white truncate">
+                  {item.title}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
+                  {item.subtitle}
+                </p>
               </div>
             </button>
           );

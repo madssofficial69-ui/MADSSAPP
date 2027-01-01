@@ -20,6 +20,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  MessageCircle,
   Mic,
   Monitor,
   Moon,
@@ -428,6 +429,31 @@ export function SettingsScreen({
           className="min-h-[38px] px-4 rounded-xl madss-gradient text-white text-xs font-extrabold shadow-sm"
         >
           Open Studio
+        </button>
+      </section>
+
+      {/* Suggestion Box Quick Launcher */}
+      <section className="rounded-3xl bg-gradient-to-r from-cyan-500/12 via-blue-500/12 to-indigo-500/12 border border-cyan-400/40 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-cyan-500 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <MessageCircle className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-sm font-extrabold">Suggestion Box</p>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Got an idea for the app? Send it directly to the admins’ notifications.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            playTap();
+            document.getElementById('suggestions-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }}
+          className="min-h-[38px] px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-extrabold shadow-sm transition-colors"
+        >
+          Suggest an Idea
         </button>
       </section>
 

@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {
   Bot,
   Camera,
@@ -23,6 +26,23 @@ import { useAuth } from '../contexts/AuthContext';
 import { useGameInvites } from '../contexts/GameInviteContext';
 import { isNewYearDoubleXpWeek } from '../lib/rewards';
 import { playCoin, playCorrect, playStartGame, playTap, playVictory } from '../lib/sounds';
+import { RacingAudioEngine } from './racing/racingAudio';
+import {
+  makeAsphaltTexture,
+  makeCheckeredTexture,
+  makeCurbTexture,
+  makeGantryBannerTexture,
+  makeHdrSkyTexture,
+  makeTerrainTexture,
+} from './racing/racingTextures';
+import {
+  createRaceCarMesh,
+  disposeObject3D,
+  getVehicleSpec,
+  VEHICLE_SPECS,
+  type CarRig,
+  type VehicleTypeId,
+} from './racing/racingModels';
 
 interface Racing3DGameProps {
   initialRoomId?: string;
@@ -31,7 +51,7 @@ interface Racing3DGameProps {
   onExit?: () => void;
 }
 
-type GraphicsQuality = 'ultra' | 'high' | 'performance';
+type GraphicsQuality = 'low' | 'medium' | 'high';
 type CameraMode = 'chase' | 'hood' | 'far';
 
 interface CarLivery {
@@ -106,361 +126,6 @@ const isSoftwareGlProbe = (() => {
     return cached;
   };
 })();
-
-function makeHdrSkyTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.0, '#070f26');
-  grad.addColorStop(0.32, '#132752');
-  grad.addColorStop(0.49, '#3b2b6b');
-  grad.addColorStop(0.54, '#f97316');
-  grad.addColorStop(0.58, '#fde047');
-  grad.addColorStop(0.66, '#1e293b');
-  grad.addColorStop(1.0, '#0a1612');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1024, 512);
-
-  // Golden sun disc & soft atmospheric corona for HDR specular highlights
-  const sunGlow = ctx.createRadialGradient(690, 265, 6, 690, 265, 175);
-  sunGlow.addColorStop(0, 'rgba(255, 252, 235, 1)');
-  sunGlow.addColorStop(0.18, 'rgba(253, 224, 71, 0.85)');
-  sunGlow.addColorStop(0.48, 'rgba(249, 115, 22, 0.35)');
-  sunGlow.addColorStop(1, 'rgba(249, 115, 22, 0)');
-  ctx.fillStyle = sunGlow;
-  ctx.fillRect(500, 80, 380, 380);
-
-  // Horizon clouds
-  ctx.fillStyle = 'rgba(255, 240, 220, 0.14)';
-  for (let i = 0; i < 16; i++) {
-    const cx = (i * 73) % 1024;
-    const cy = 190 + (i % 4) * 18;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, 70 + (i % 3) * 28, 10 + (i % 2) * 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.mapping = THREE.EquirectangularReflectionMapping;
-  return tex;
-}
-
-function makeAsphaltTexture(maxAniso: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#222731';
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Aggregate UHD asphalt grain + subtle rubber tire grooves
-  for (let i = 0; i < 9000; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const v = 26 + Math.floor(Math.random() * 34);
-    ctx.fillStyle = `rgb(${v},${v + 2},${v + 7})`;
-    ctx.fillRect(x, y, 2, 2);
-  }
-  ctx.fillStyle = 'rgba(12, 16, 22, 0.35)';
-  ctx.fillRect(110, 0, 52, 512);
-  ctx.fillRect(350, 0, 52, 512);
-
-  // Crisp bright white racing edge lines
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(14, 0, 12, 512);
-  ctx.fillRect(486, 0, 12, 512);
-  // Dashed racing centerline
-  ctx.fillStyle = 'rgba(255,255,255,0.72)';
-  for (let y = 0; y < 512; y += 64) {
-    ctx.fillRect(252, y, 8, 34);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 76);
-  tex.anisotropy = Math.min(8, maxAniso);
-  return tex;
-}
-
-function makeCurbTexture(maxAniso: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#dc2626';
-  ctx.fillRect(0, 0, 64, 64);
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(0, 64, 64, 64);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 145);
-  tex.anisotropy = Math.min(8, maxAniso);
-  return tex;
-}
-
-function makeTerrainTexture(maxAniso: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#1b3a24';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 2800; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const g = 52 + Math.floor(Math.random() * 34);
-    ctx.fillStyle = `rgb(22, ${g}, 32)`;
-    ctx.fillRect(x, y, 3, 3);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(42, 42);
-  tex.anisotropy = Math.min(8, maxAniso);
-  return tex;
-}
-
-function makeCheckeredTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d')!;
-  const sz = 16;
-  for (let y = 0; y < 64; y += sz) {
-    for (let x = 0; x < 256; x += sz) {
-      const dark = (x / sz + y / sz) % 2 === 0;
-      ctx.fillStyle = dark ? '#0f172a' : '#f8fafc';
-      ctx.fillRect(x, y, sz, sz);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function makeGantryBannerTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 96;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 512, 0);
-  grad.addColorStop(0, '#0284c7');
-  grad.addColorStop(0.5, '#0f172a');
-  grad.addColorStop(1, '#4f46e5');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 96);
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(4, 4, 504, 88);
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '900 34px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('MEHTAMEDIA GRAND PRIX', 256, 48);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function makeNameplateSprite(label: string, accentCss: string): THREE.Sprite {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, 256, 64);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-  ctx.strokeStyle = accentCss;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.roundRect(8, 10, 240, 44, 14);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 22px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label.slice(0, 14), 128, 32);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
-  const sp = new THREE.Sprite(mat);
-  sp.scale.set(4.6, 1.15, 1);
-  sp.position.set(0, 2.35, 0);
-  return sp;
-}
-
-interface CarRig {
-  group: THREE.Group;
-  wheels: THREE.Group[];
-  frontLeftPivot: THREE.Group;
-  frontRightPivot: THREE.Group;
-  tailGlow: THREE.MeshStandardMaterial;
-  nitroFlames: THREE.Mesh[];
-}
-
-function createRaceCarMesh(bodyHex: number, accentHex: number, nameplate?: { text: string; css: string }): CarRig {
-  const group = new THREE.Group();
-
-  const paintMat = new THREE.MeshPhysicalMaterial({
-    color: bodyHex,
-    roughness: 0.14,
-    metalness: 0.5,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 1.45,
-  });
-  const carbonMat = new THREE.MeshStandardMaterial({
-    color: 0x111827,
-    roughness: 0.42,
-    metalness: 0.55,
-  });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: accentHex,
-    emissive: accentHex,
-    emissiveIntensity: 0.35,
-    roughness: 0.25,
-    metalness: 0.55,
-  });
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x090d16,
-    roughness: 0.05,
-    metalness: 0.35,
-    clearcoat: 1.0,
-    envMapIntensity: 1.6,
-  });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85, metalness: 0.05 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.88 });
-  const tailGlow = new THREE.MeshStandardMaterial({
-    color: 0xef4444,
-    emissive: 0xef4444,
-    emissiveIntensity: 0.9,
-  });
-  const headMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
-  const nitroMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 });
-
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.22, 4.45), carbonMat);
-  chassis.position.set(0, 0.34, 0);
-  chassis.castShadow = true;
-  group.add(chassis);
-
-  const splitter = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.08, 0.6), accentMat);
-  splitter.position.set(0, 0.26, 2.15);
-  group.add(splitter);
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.44, 4.1), paintMat);
-  body.position.set(0, 0.62, -0.05);
-  body.castShadow = true;
-  group.add(body);
-
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.26, 1.15), paintMat);
-  nose.position.set(0, 0.52, 1.85);
-  nose.rotation.x = 0.14;
-  group.add(nose);
-
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 3.85), accentMat);
-  stripe.position.set(0, 0.85, 0.05);
-  group.add(stripe);
-
-  const podGeo = new THREE.BoxGeometry(0.24, 0.34, 2.3);
-  const leftPod = new THREE.Mesh(podGeo, accentMat);
-  leftPod.position.set(-0.98, 0.56, 0);
-  const rightPod = new THREE.Mesh(podGeo, accentMat);
-  rightPod.position.set(0.98, 0.56, 0);
-  group.add(leftPod, rightPod);
-
-  const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.38, 1.85), glassMat);
-  canopy.position.set(0, 0.96, -0.1);
-  group.add(canopy);
-
-  const wing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.08, 0.48), paintMat);
-  wing.position.set(0, 1.24, -1.96);
-  const pylonGeo = new THREE.BoxGeometry(0.08, 0.44, 0.24);
-  const pL = new THREE.Mesh(pylonGeo, carbonMat);
-  pL.position.set(-0.55, 1.0, -1.92);
-  const pR = new THREE.Mesh(pylonGeo, carbonMat);
-  pR.position.set(0.55, 1.0, -1.92);
-  const endPlateGeo = new THREE.BoxGeometry(0.06, 0.28, 0.55);
-  const eL = new THREE.Mesh(endPlateGeo, accentMat);
-  eL.position.set(-1.08, 1.22, -1.96);
-  const eR = new THREE.Mesh(endPlateGeo, accentMat);
-  eR.position.set(1.08, 1.22, -1.96);
-  group.add(wing, pL, pR, eL, eR);
-
-  const hlGeo = new THREE.BoxGeometry(0.36, 0.1, 0.08);
-  const hlL = new THREE.Mesh(hlGeo, headMat);
-  hlL.position.set(-0.66, 0.58, 2.08);
-  const hlR = new THREE.Mesh(hlGeo, headMat);
-  hlR.position.set(0.66, 0.58, 2.08);
-  const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.11, 0.08), tailGlow);
-  tailBar.position.set(0, 0.68, -2.12);
-  group.add(hlL, hlR, tailBar);
-
-  const flameGeo = new THREE.ConeGeometry(0.16, 0.85, 10);
-  flameGeo.rotateX(-Math.PI / 2);
-  const fL = new THREE.Mesh(flameGeo, nitroMat);
-  fL.position.set(-0.36, 0.36, -2.46);
-  fL.visible = false;
-  const fR = new THREE.Mesh(flameGeo, nitroMat);
-  fR.position.set(0.36, 0.36, -2.46);
-  fR.visible = false;
-  group.add(fL, fR);
-
-  const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 18);
-  wheelGeo.rotateZ(Math.PI / 2);
-  const hubGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.3, 12);
-  hubGeo.rotateZ(Math.PI / 2);
-
-  const makeWheel = () => {
-    const wg = new THREE.Group();
-    const tire = new THREE.Mesh(wheelGeo, tireMat);
-    const rim = new THREE.Mesh(hubGeo, rimMat);
-    wg.add(tire, rim);
-    return wg;
-  };
-
-  const frontLeftPivot = new THREE.Group();
-  frontLeftPivot.position.set(-1.02, 0.38, 1.38);
-  const wFL = makeWheel();
-  frontLeftPivot.add(wFL);
-
-  const frontRightPivot = new THREE.Group();
-  frontRightPivot.position.set(1.02, 0.38, 1.38);
-  const wFR = makeWheel();
-  frontRightPivot.add(wFR);
-
-  const wRL = makeWheel();
-  wRL.position.set(-1.02, 0.38, -1.35);
-  const wRR = makeWheel();
-  wRR.position.set(1.02, 0.38, -1.35);
-
-  group.add(frontLeftPivot, frontRightPivot, wRL, wRR);
-
-  if (nameplate) {
-    group.add(makeNameplateSprite(nameplate.text, nameplate.css));
-  }
-
-  return {
-    group,
-    wheels: [wFL, wFR, wRL, wRR],
-    frontLeftPivot,
-    frontRightPivot,
-    tailGlow,
-    nitroFlames: [fL, fR],
-  };
-}
-
 interface LeaderboardRow {
   uid: string;
   name: string;
@@ -509,7 +174,8 @@ export function Racing3DGame({
     initialRoomId || initialMode === 'friends' ? 'friends' : 'bots'
   );
   const [selectedLivery, setSelectedLivery] = useState<CarLivery>(CAR_LIVERIES[0]);
-  const [quality, setQuality] = useState<GraphicsQuality>(() => (isSoftwareGlProbe() ? 'performance' : 'ultra'));
+  const [vehicleType, setVehicleType] = useState<VehicleTypeId>('supercar');
+  const [quality, setQuality] = useState<GraphicsQuality>(() => (isSoftwareGlProbe() ? 'low' : 'medium'));
   const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
   const [localMuted, setLocalMuted] = useState<boolean>(initialMuted);
   const [botCount, setBotCount] = useState<number>(5);
@@ -528,6 +194,7 @@ export function Racing3DGame({
 
   const [phase, setPhase] = useState<'setup' | 'countdown' | 'racing' | 'paused' | 'finished'>('setup');
   const [countdownText, setCountdownText] = useState<string>('3');
+  const [countdownLights, setCountdownLights] = useState<number>(0); // 0..5 red F1 pods lit
   const [wsConnected, setWsConnected] = useState(false);
   const [roomPlayers, setRoomPlayers] = useState<RemotePlayerSnapshot[]>([]);
   const [copiedRoom, setCopiedRoom] = useState(false);
@@ -546,8 +213,10 @@ export function Racing3DGame({
 
   // Live HUD state (updated throttled at ~10Hz)
   const [hudSpeed, setHudSpeed] = useState(0);
+  const [hudGear, setHudGear] = useState<string>('1');
   const [hudRpmPct, setHudRpmPct] = useState(12);
   const [hudLap, setHudLap] = useState(1);
+  const [hudBestLapMs, setHudBestLapMs] = useState<number>(0);
   const [hudNitro, setHudNitro] = useState(100);
   const [hudPosition, setHudPosition] = useState(1);
   const [hudTotalRacers, setHudTotalRacers] = useState(6);
@@ -584,6 +253,8 @@ export function Racing3DGame({
   totalLapsRef.current = totalLaps;
   const liveryRef = useRef(selectedLivery);
   liveryRef.current = selectedLivery;
+  const vehicleTypeRef = useRef<VehicleTypeId>(vehicleType);
+  vehicleTypeRef.current = vehicleType;
   const botCountRef = useRef(botCount);
   botCountRef.current = botCount;
   const botDiffRef = useRef(botDifficulty);
@@ -605,97 +276,24 @@ export function Racing3DGame({
     left: false,
     right: false,
     nitro: false,
+    handbrake: false,
     resetRequested: false,
   });
 
-  // Procedural Web Audio API synthesizer (Engine RPM + Drift Screech + Nitro Whoosh)
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const oscRef = useRef<OscillatorNode | null>(null);
-  const gainRef = useRef<GainNode | null>(null);
-  const screechGainRef = useRef<GainNode | null>(null);
-  const nitroGainRef = useRef<GainNode | null>(null);
+  // Modular procedural Web Audio engine (RPM engine hum, gear-shift blips, screech, collision thuds, beeps)
+  const audioRef = useRef<RacingAudioEngine | null>(null);
+  if (!audioRef.current) {
+    audioRef.current = new RacingAudioEngine();
+  }
 
   const stopEngineAudio = useCallback(() => {
-    try {
-      oscRef.current?.stop();
-    } catch {
-      // ignore
-    }
-    oscRef.current = null;
-    gainRef.current = null;
-    screechGainRef.current = null;
-    nitroGainRef.current = null;
+    audioRef.current?.setMuted(true);
   }, []);
 
   const ensureEngineAudio = useCallback(() => {
     if (mutedRef.current) return;
-    try {
-      if (!audioCtxRef.current) {
-        const Ctx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!Ctx) return;
-        audioCtxRef.current = new Ctx();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        void ctx.resume();
-      }
-      if (!oscRef.current) {
-        // Engine sawtooth oscillator
-        const osc = ctx.createOscillator();
-        const engGain = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.value = 65;
-        engGain.gain.value = 0.02;
-        const engFilter = ctx.createBiquadFilter();
-        engFilter.type = 'lowpass';
-        engFilter.frequency.value = 360;
-        osc.connect(engFilter);
-        engFilter.connect(engGain);
-        engGain.connect(ctx.destination);
-        osc.start();
-        oscRef.current = osc;
-        gainRef.current = engGain;
-
-        // Shared noise buffer for drift tire screech + nitro air whoosh
-        const bufSize = ctx.sampleRate;
-        const noiseBuf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-        const data = noiseBuf.getChannelData(0);
-        for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
-
-        const screechSrc = ctx.createBufferSource();
-        screechSrc.buffer = noiseBuf;
-        screechSrc.loop = true;
-        const screechFilter = ctx.createBiquadFilter();
-        screechFilter.type = 'bandpass';
-        screechFilter.frequency.value = 1450;
-        screechFilter.Q.value = 4.2;
-        const screechGain = ctx.createGain();
-        screechGain.gain.value = 0;
-        screechSrc.connect(screechFilter);
-        screechFilter.connect(screechGain);
-        screechGain.connect(ctx.destination);
-        screechSrc.start();
-        screechGainRef.current = screechGain;
-
-        const nitroSrc = ctx.createBufferSource();
-        nitroSrc.buffer = noiseBuf;
-        nitroSrc.loop = true;
-        const nitroFilter = ctx.createBiquadFilter();
-        nitroFilter.type = 'lowpass';
-        nitroFilter.frequency.value = 620;
-        const nitroGain = ctx.createGain();
-        nitroGain.gain.value = 0;
-        nitroSrc.connect(nitroFilter);
-        nitroFilter.connect(nitroGain);
-        nitroGain.connect(ctx.destination);
-        nitroSrc.start();
-        nitroGainRef.current = nitroGain;
-      }
-    } catch {
-      // ignore browser audio restrictions cleanly
-    }
+    audioRef.current?.unlock();
+    audioRef.current?.setMuted(false);
   }, []);
 
   useEffect(() => {
@@ -703,23 +301,14 @@ export function Racing3DGame({
   }, [initialMuted]);
 
   useEffect(() => {
-    if (localMuted) {
-      if (gainRef.current) gainRef.current.gain.value = 0;
-      if (screechGainRef.current) screechGainRef.current.gain.value = 0;
-      if (nitroGainRef.current) nitroGainRef.current.gain.value = 0;
-    }
+    audioRef.current?.setMuted(localMuted);
   }, [localMuted]);
 
   useEffect(() => {
     return () => {
-      stopEngineAudio();
-      try {
-        void audioCtxRef.current?.close();
-      } catch {
-        // ignore
-      }
+      audioRef.current?.dispose();
     };
-  }, [stopEngineAudio]);
+  }, []);
 
   // Precomputed 2D SVG Mini-Map Path (Static circuit silhouette)
   const miniMapSvg = useMemo(() => {
@@ -831,33 +420,43 @@ export function Racing3DGame({
     };
   }, [mode, activeRoomId, profile?.uid, profile?.displayName]);
 
-  // Countdown tick effect
+  // F1-Style 5-Light Race Start Countdown effect
   useEffect(() => {
     if (phase !== 'countdown') return;
-    setCountdownText('3');
-    playTap();
-    const t1 = window.setTimeout(() => {
-      setCountdownText('2');
-      playTap();
-    }, 900);
-    const t2 = window.setTimeout(() => {
-      setCountdownText('1');
-      playTap();
-    }, 1800);
-    const t3 = window.setTimeout(() => {
-      setCountdownText('GO!');
-      playCorrect();
-      setPhase('racing');
-      ensureEngineAudio();
-    }, 2700);
+    setCountdownLights(1);
+    setCountdownText('LIGHTS');
+    audioRef.current?.playCountdownBeep(false);
+    const timers = [
+      window.setTimeout(() => {
+        setCountdownLights(2);
+        audioRef.current?.playCountdownBeep(false);
+      }, 550),
+      window.setTimeout(() => {
+        setCountdownLights(3);
+        audioRef.current?.playCountdownBeep(false);
+      }, 1100),
+      window.setTimeout(() => {
+        setCountdownLights(4);
+        audioRef.current?.playCountdownBeep(false);
+      }, 1650),
+      window.setTimeout(() => {
+        setCountdownLights(5);
+        audioRef.current?.playCountdownBeep(false);
+      }, 2200),
+      window.setTimeout(() => {
+        setCountdownLights(0);
+        setCountdownText('LIGHTS OUT — GO!');
+        audioRef.current?.playCountdownBeep(true);
+        setPhase('racing');
+        ensureEngineAudio();
+      }, 2850),
+    ];
     return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
+      timers.forEach((t) => window.clearTimeout(t));
     };
   }, [phase, ensureEngineAudio]);
 
-  // Keyboard bindings (WASD / Arrows / Space Nitro / C Camera / Esc Pause / M Mute / R Reset)
+  // Keyboard bindings (WASD / Arrows / Space Nitro / Shift Handbrake Drift / C Camera / Esc Pause / M Mute / R Reset)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -866,7 +465,10 @@ export function Racing3DGame({
       else if (k === 's' || e.key === 'ArrowDown') controlsRef.current.brake = true;
       else if (k === 'a' || e.key === 'ArrowLeft') controlsRef.current.left = true;
       else if (k === 'd' || e.key === 'ArrowRight') controlsRef.current.right = true;
-      else if (k === ' ' || e.key === 'Shift') controlsRef.current.nitro = true;
+      else if (k === ' ') {
+        e.preventDefault();
+        controlsRef.current.nitro = true;
+      } else if (e.key === 'Shift') controlsRef.current.handbrake = true;
       else if (k === 'r') controlsRef.current.resetRequested = true;
       else if (k === 'c') {
         setCameraMode((prev) => (prev === 'chase' ? 'hood' : prev === 'hood' ? 'far' : 'chase'));
@@ -896,7 +498,8 @@ export function Racing3DGame({
       else if (k === 's' || e.key === 'ArrowDown') controlsRef.current.brake = false;
       else if (k === 'a' || e.key === 'ArrowLeft') controlsRef.current.left = false;
       else if (k === 'd' || e.key === 'ArrowRight') controlsRef.current.right = false;
-      else if (k === ' ' || e.key === 'Shift') controlsRef.current.nitro = false;
+      else if (k === ' ') controlsRef.current.nitro = false;
+      else if (e.key === 'Shift') controlsRef.current.handbrake = false;
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -923,17 +526,40 @@ export function Racing3DGame({
       return;
     }
 
+    let composer: EffectComposer | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
+    const ensureComposer = () => {
+      if (softGl || composer) return;
+      try {
+        const w = Math.max(300, mount.clientWidth || window.innerWidth);
+        const h = Math.max(240, mount.clientHeight || window.innerHeight);
+        composer = new EffectComposer(renderer);
+        const renderPass = new RenderPass(scene, camera);
+        bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.4, 0.9);
+        composer.addPass(renderPass);
+        composer.addPass(bloomPass);
+      } catch {
+        composer = null;
+        bloomPass = null;
+      }
+    };
+
     const applyQualitySettings = (q: GraphicsQuality) => {
       const dpr = window.devicePixelRatio || 1;
-      const targetPr = softGl || q === 'performance' ? 1 : q === 'high' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
+      const targetPr = softGl || q === 'low' ? 1 : q === 'medium' ? Math.min(dpr, 1.25) : Math.min(dpr, 1.5);
       renderer.setPixelRatio(targetPr);
-      renderer.shadowMap.enabled = !softGl && q !== 'performance';
+      renderer.shadowMap.enabled = !softGl && q !== 'low';
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      if (!softGl && q === 'high') {
+        ensureComposer();
+      }
+      if (bloomPass) {
+        bloomPass.enabled = !softGl && q === 'high';
+      }
     };
 
     const w0 = Math.max(300, mount.clientWidth || window.innerWidth);
     const h0 = Math.max(240, mount.clientHeight || window.innerHeight);
-    applyQualitySettings(qualityRef.current);
     renderer.setSize(w0, h0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -964,7 +590,7 @@ export function Racing3DGame({
     sun.position.set(145, 165, 85);
     if (!softGl) {
       sun.castShadow = true;
-      const shSize = qualityRef.current === 'ultra' ? 2048 : 1024;
+      const shSize = 1024;
       sun.shadow.mapSize.set(shSize, shSize);
       sun.shadow.camera.near = 20;
       sun.shadow.camera.far = 450;
@@ -1215,7 +841,7 @@ export function Racing3DGame({
     // Instanced Roadside Scenery (<50 total draw calls for 60 FPS)
     const dummy = new THREE.Object3D();
 
-    const treeCount = 72;
+    const treeCount = 48;
     const treeGeo = new THREE.ConeGeometry(3.2, 10.5, 7);
     const treeMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 });
     const treeInst = new THREE.InstancedMesh(treeGeo, treeMat, treeCount);
@@ -1262,7 +888,7 @@ export function Racing3DGame({
     scene.add(poleInst, lampInst);
 
     // Pre-allocated Tire Skid Marks Pool (InstancedMesh, zero GC)
-    const SKID_POOL_SIZE = 96;
+    const SKID_POOL_SIZE = 64;
     const skidGeo = new THREE.PlaneGeometry(0.42, 1.5);
     skidGeo.rotateX(-Math.PI / 2);
     const skidMat = new THREE.MeshBasicMaterial({
@@ -1284,37 +910,56 @@ export function Racing3DGame({
     let skidHead = 0;
     let skidCooldown = 0;
 
-    // Pre-allocated Particle Pool for Nitro Sparks & Drift Smoke (InstancedMesh, zero GC)
-    const PARTICLE_POOL_SIZE = 72;
-    const partGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
-    const partMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
+    // Pre-allocated Multi-Color Particle Pool for Nitro Flames, Collision Sparks & Drift Dust (InstancedMesh, zero GC)
+    const PARTICLE_POOL_SIZE = 64;
+    const partGeo = new THREE.BoxGeometry(0.26, 0.26, 0.26);
+    const partMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88 });
     const partInst = new THREE.InstancedMesh(partGeo, partMat, PARTICLE_POOL_SIZE);
     partInst.frustumCulled = false;
-    const particles: { active: boolean; life: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }[] = [];
+    const _partColor = new THREE.Color();
+    const _nitroCol = new THREE.Color(0x38bdf8);
+    const _sparkCol = new THREE.Color(0xfbbf24);
+    const _dustCol = new THREE.Color(0xd6d3d1);
+
+    const particles: { active: boolean; life: number; maxLife: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }[] = [];
     for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
-      particles.push({ active: false, life: 0, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0 });
+      particles.push({ active: false, life: 0, maxLife: 0.42, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0 });
       dummy.position.set(0, -999, 0);
       dummy.scale.set(0, 0, 0);
       dummy.updateMatrix();
       partInst.setMatrixAt(i, dummy.matrix);
+      partInst.setColorAt(i, _nitroCol);
     }
     scene.add(partInst);
     let partHead = 0;
-    const spawnParticle = (x: number, y: number, z: number, vx: number, vy: number, vz: number) => {
+    const spawnParticle = (
+      x: number,
+      y: number,
+      z: number,
+      vx: number,
+      vy: number,
+      vz: number,
+      kind: 'nitro' | 'spark' | 'dust' = 'nitro'
+    ) => {
       const p = particles[partHead];
+      const idx = partHead;
       partHead = (partHead + 1) % PARTICLE_POOL_SIZE;
       p.active = true;
-      p.life = 0.42;
+      p.maxLife = kind === 'dust' ? 0.55 : kind === 'spark' ? 0.35 : 0.42;
+      p.life = p.maxLife;
       p.x = x;
       p.y = y;
       p.z = z;
       p.vx = vx;
       p.vy = vy;
       p.vz = vz;
+      _partColor.copy(kind === 'spark' ? _sparkCol : kind === 'dust' ? _dustCol : _nitroCol);
+      partInst.setColorAt(idx, _partColor);
+      if (partInst.instanceColor) partInst.instanceColor.needsUpdate = true;
     };
 
     // Player Car Rig
-    let playerRig = createRaceCarMesh(liveryRef.current.hex, liveryRef.current.accentHex);
+    let playerRig = createRaceCarMesh(liveryRef.current.hex, liveryRef.current.accentHex, undefined, vehicleTypeRef.current);
     scene.add(playerRig.group);
 
     // AI Bot Cars
@@ -1332,17 +977,34 @@ export function Racing3DGame({
       finished: boolean;
       finishTimeMs: number;
       nearMissCooldown: number;
+      vehicleType: VehicleTypeId;
       rig: CarRig;
     }
 
+    const botVehiclePool: VehicleTypeId[] = [
+      'supercar',
+      'f1',
+      'monster',
+      'hyperbike',
+      'flying',
+      'muscle',
+      'rally',
+      'cyber',
+      'spacepod',
+      'buggy',
+    ];
     const activeBots: BotState[] = [];
     const rebuildBots = (desiredBots: number) => {
-      for (const b of activeBots) scene.remove(b.rig.group);
+      for (const b of activeBots) {
+        scene.remove(b.rig.group);
+        disposeObject3D(b.rig.group);
+      }
       activeBots.length = 0;
       const diffMult = botDiffRef.current === 'apex' ? 1.07 : botDiffRef.current === 'casual' ? 0.85 : 0.98;
       for (let i = 0; i < desiredBots; i++) {
         const prof = BOT_PROFILES[i % BOT_PROFILES.length];
-        const rig = createRaceCarMesh(prof.color, prof.accent, { text: prof.name, css: prof.css });
+        const vType = botVehiclePool[i % botVehiclePool.length];
+        const rig = createRaceCarMesh(prof.color, prof.accent, { text: prof.name, css: prof.css }, vType);
         scene.add(rig.group);
         const startU = (1 - (i + 1) * 0.012) % 1;
         activeBots.push({
@@ -1359,6 +1021,7 @@ export function Racing3DGame({
           finished: false,
           finishTimeMs: 0,
           nearMissCooldown: 0,
+          vehicleType: vType,
           rig,
         });
       }
@@ -1373,11 +1036,15 @@ export function Racing3DGame({
       moveYaw: startYaw,
       speed: 0,
       steerAngle: 0,
+      pitch: 0,
+      roll: 0,
       nitro: 100,
       boostTimer: 0,
       shakeTimer: 0,
       u: 0.992,
       lap: 1,
+      lapStartMs: 0,
+      bestLapMs: 0,
       checkpointHalf: false,
       finished: false,
       finishTimeMs: 0,
@@ -1395,11 +1062,15 @@ export function Racing3DGame({
       playerState.moveYaw = playerState.yaw;
       playerState.speed = 0;
       playerState.steerAngle = 0;
+      playerState.pitch = 0;
+      playerState.roll = 0;
       playerState.nitro = 100;
       playerState.boostTimer = 0;
       playerState.shakeTimer = 0;
       playerState.u = 0.992;
       playerState.lap = 1;
+      playerState.lapStartMs = performance.now();
+      playerState.bestLapMs = 0;
       playerState.checkpointHalf = false;
       playerState.finished = false;
       playerState.finishTimeMs = 0;
@@ -1411,6 +1082,7 @@ export function Racing3DGame({
     placePlayerOnGrid();
 
     let mountedLiveryId = liveryRef.current.id;
+    let mountedVehicleType = vehicleTypeRef.current;
     let appliedQuality = qualityRef.current;
     let lastMode = modeRef.current;
     let lastBotCfgKey = '';
@@ -1435,9 +1107,27 @@ export function Racing3DGame({
     let lowFpsSeconds = 0;
     let baseFov = w0 < h0 ? 74 : 58;
 
-    const findNearestTrackU = (px: number, pz: number): { u: number; distSq: number } => {
+    const findNearestTrackU = (px: number, pz: number, hintU?: number): { u: number; distSq: number } => {
       let bestIdx = 0;
       let bestD = Infinity;
+      if (hintU !== undefined) {
+        const centerIdx = Math.round(((hintU % 1) + 1) % 1 * TRACK_SAMPLES) % TRACK_SAMPLES;
+        const win = 18;
+        for (let offset = -win; offset <= win; offset++) {
+          const idx = (centerIdx + offset + TRACK_SAMPLES) % TRACK_SAMPLES;
+          const pt = centerSamplePts[idx];
+          const dx = px - pt.x;
+          const dz = pz - pt.z;
+          const d = dx * dx + dz * dz;
+          if (d < bestD) {
+            bestD = d;
+            bestIdx = idx;
+          }
+        }
+        if (bestD < 900) {
+          return { u: bestIdx / TRACK_SAMPLES, distSq: bestD };
+        }
+      }
       for (let i = 0; i < TRACK_SAMPLES; i++) {
         const pt = centerSamplePts[i];
         const dx = px - pt.x;
@@ -1451,11 +1141,19 @@ export function Racing3DGame({
       return { u: bestIdx / TRACK_SAMPLES, distSq: bestD };
     };
 
+    // Apply initial quality (lazy EffectComposer allocates bloom only if user picks High)
+    applyQualitySettings(qualityRef.current);
+
     const handleResize = () => {
       if (!mount || disposed) return;
       const w = Math.max(300, mount.clientWidth || window.innerWidth);
       const h = Math.max(240, mount.clientHeight || window.innerHeight);
       renderer.setSize(w, h);
+      try {
+        composer?.setSize(w, h);
+      } catch {
+        // ignore resize errors on fallback composer
+      }
       camera.aspect = w / h;
       baseFov = w < h ? 76 : 58;
       camera.fov = baseFov;
@@ -1503,18 +1201,18 @@ export function Racing3DGame({
       const now = performance.now();
       const curPhase = phaseRef.current;
 
-      // FPS meter + Self-healing <45 FPS auto shadow fallback
+      // FPS meter + Self-healing <45 FPS auto quality fallback
       fpsAccumulator += dt;
       fpsFrames += 1;
       if (fpsAccumulator >= 0.5) {
         currentFps = Math.round(fpsFrames / fpsAccumulator);
-        if (!softGl && currentFps < 45 && qualityRef.current !== 'performance' && curPhase === 'racing') {
+        if (!softGl && currentFps < 45 && qualityRef.current !== 'low' && curPhase === 'racing') {
           lowFpsSeconds += fpsAccumulator;
           if (lowFpsSeconds >= 2.5) {
-            const nextQ: GraphicsQuality = qualityRef.current === 'ultra' ? 'high' : 'performance';
+            const nextQ: GraphicsQuality = qualityRef.current === 'high' ? 'medium' : 'low';
             qualityRef.current = nextQ;
             setQuality(nextQ);
-            setAutoFallbackNotice(`Auto-optimized shadows (${nextQ.toUpperCase()}) for smooth 60 FPS`);
+            setAutoFallbackNotice(`Auto-optimized graphics (${nextQ.toUpperCase()}) for smooth 60 FPS`);
             window.setTimeout(() => setAutoFallbackNotice(null), 3200);
             lowFpsSeconds = 0;
           }
@@ -1530,11 +1228,13 @@ export function Racing3DGame({
         applyQualitySettings(appliedQuality);
       }
 
-      // Sync player livery mesh if changed in setup
-      if (mountedLiveryId !== liveryRef.current.id) {
+      // Sync player livery or vehicle type mesh live in setup (dispose previous rig cleanly)
+      if (mountedLiveryId !== liveryRef.current.id || mountedVehicleType !== vehicleTypeRef.current) {
         mountedLiveryId = liveryRef.current.id;
+        mountedVehicleType = vehicleTypeRef.current;
         scene.remove(playerRig.group);
-        playerRig = createRaceCarMesh(liveryRef.current.hex, liveryRef.current.accentHex);
+        disposeObject3D(playerRig.group);
+        playerRig = createRaceCarMesh(liveryRef.current.hex, liveryRef.current.accentHex, undefined, mountedVehicleType);
         scene.add(playerRig.group);
       }
 
@@ -1577,8 +1277,10 @@ export function Racing3DGame({
         playerState.speed *= 0.45;
       }
 
-      // Physics update during RACING
-      const maxBaseSpeed = 74;
+      // Physics update during RACING (scaled by selected Vehicle Spec)
+      const vSpec = getVehicleSpec(vehicleTypeRef.current);
+      const maxBaseSpeed = vSpec.topSpeed;
+      const maxNitroSpeed = vSpec.nitroSpeed;
       const padBoosting = playerState.boostTimer > 0;
       const frontButtonPressed = controlsRef.current.throttle;
       // When auto-accelerate is ON, front button (W, Up, Touch Gas) triggers Nitro boost!
@@ -1600,25 +1302,25 @@ export function Racing3DGame({
         }
 
         const brakeInput = controlsRef.current.brake ? 1 : 0;
-        const targetMax = isNitroBoosting ? 104 : maxBaseSpeed;
+        const targetMax = isNitroBoosting ? maxNitroSpeed : maxBaseSpeed;
 
         if (autoAccelRef.current) {
           if (brakeInput) {
             playerState.speed = THREE.MathUtils.damp(playerState.speed, 0, 8.5, dt);
           } else if (frontButtonPressed) {
             // FRONT BUTTON = TURBO NITRO BOOST!
-            const nitroTarget = playerState.nitro > 4 ? 104 : 76;
-            playerState.speed = THREE.MathUtils.damp(playerState.speed, nitroTarget, 4.5, dt);
+            const nitroTarget = playerState.nitro > 4 ? maxNitroSpeed : maxBaseSpeed + 4;
+            playerState.speed = THREE.MathUtils.damp(playerState.speed, nitroTarget, vSpec.accelRate + 1.2, dt);
           } else {
             // Smooth automatic cruising speed forward (never stalls or crawls)
-            const cruiseTarget = 58;
-            playerState.speed = THREE.MathUtils.damp(playerState.speed, cruiseTarget, 3.2, dt);
+            const cruiseTarget = maxBaseSpeed * 0.8;
+            playerState.speed = THREE.MathUtils.damp(playerState.speed, cruiseTarget, vSpec.accelRate, dt);
           }
         } else {
           // Manual throttle mode
           const accelInput = frontButtonPressed ? 1 : 0;
           if (accelInput) {
-            playerState.speed += (isNitroBoosting ? 52 : 32) * dt;
+            playerState.speed += (isNitroBoosting ? 54 : 34) * (vSpec.accelRate / 3.4) * dt;
           } else if (brakeInput) {
             playerState.speed -= 44 * dt;
           } else {
@@ -1633,8 +1335,8 @@ export function Racing3DGame({
           playerState.nitro = Math.min(100, playerState.nitro + 11.5 * dt);
         }
 
-        // --- Correct Steering Polarity: Right = +Yaw (toward +X), Left = -Yaw (toward -X) ---
-        const manualSteer = (controlsRef.current.right ? 1 : 0) - (controlsRef.current.left ? 1 : 0);
+        // --- Correct Right-Handed Steering Polarity: Left = +Yaw (toward +X), Right = -Yaw (toward -X) ---
+        const manualSteer = (controlsRef.current.left ? 1 : 0) - (controlsRef.current.right ? 1 : 0);
         let effectiveSteer = manualSteer;
 
         if (autoTurnRef.current) {
@@ -1650,13 +1352,13 @@ export function Racing3DGame({
           evalTrackCenter(playerState.u, _closestPt);
           const latDx = playerState.pos.x - _closestPt.x;
           const latDz = playerState.pos.z - _closestPt.z;
-          // Signed distance to the right of the track
-          const latRight = latDx * _fwd.z - latDz * _fwd.x;
+          // Signed distance to the right of the track (right = (-fwd.z, 0, fwd.x))
+          const latRight = -latDx * _fwd.z + latDz * _fwd.x;
 
-          const autoSteer = THREE.MathUtils.clamp(angErr * 3.2 - latRight * 0.16, -1, 1);
+          const autoSteer = THREE.MathUtils.clamp(angErr * 3.2 + latRight * 0.16, -1, 1);
 
           if (Math.abs(manualSteer) > 0.05) {
-            effectiveSteer = THREE.MathUtils.clamp(manualSteer * 0.85 + autoSteer * 0.35, -1, 1);
+            effectiveSteer = THREE.MathUtils.clamp(manualSteer * 0.88 + autoSteer * 0.25, -1, 1);
           } else {
             effectiveSteer = autoSteer * 0.95;
           }
@@ -1665,19 +1367,36 @@ export function Racing3DGame({
         playerState.steerAngle = THREE.MathUtils.damp(playerState.steerAngle, effectiveSteer * 0.5, 14, dt);
         const speedFactor = Math.min(1, Math.abs(playerState.speed) / 12);
         const turnSign = playerState.speed >= -0.5 ? 1 : -1;
-        playerState.yaw += effectiveSteer * 2.45 * speedFactor * turnSign * dt;
+        const handbraking = controlsRef.current.handbrake;
+        playerState.yaw += effectiveSteer * (handbraking ? vSpec.turnRate + 0.65 : vSpec.turnRate) * speedFactor * turnSign * dt;
 
-        // Lateral traction slip creates smooth drift feel at high speed turns
-        const gripRate = Math.abs(effectiveSteer) > 0 && Math.abs(playerState.speed) > 44 ? 4.2 : 9.5;
+        // Lateral traction slip creates responsive arcade drift & grip recovery
+        const gripRate = handbraking
+          ? 2.1
+          : Math.abs(effectiveSteer) > 0 && Math.abs(playerState.speed) > 44
+            ? vSpec.grip * 0.45
+            : vSpec.grip;
         let yawDiff = playerState.yaw - playerState.moveYaw;
         while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
         while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
         playerState.moveYaw += yawDiff * Math.min(1, gripRate * dt);
-        driftIntensity = Math.min(1, Math.abs(yawDiff) * 3.2) * (Math.abs(playerState.speed) > 32 ? 1 : 0);
+        driftIntensity = Math.min(
+          1,
+          Math.abs(yawDiff) * (handbraking ? 4.2 : 3.2) + (handbraking && Math.abs(effectiveSteer) > 0.1 ? 0.35 : 0)
+        ) * (Math.abs(playerState.speed) > 24 ? 1 : 0);
 
-        if (driftIntensity > 0.35) {
-          playerState.score += Math.round(dt * 40 * playerState.combo);
+        if (handbraking && Math.abs(playerState.speed) > 12) {
+          playerState.speed *= 1 - 0.52 * dt;
         }
+        if (driftIntensity > 0.35) {
+          playerState.score += Math.round(dt * 45 * playerState.combo);
+        }
+
+        // Suspension pitch (squat on nitro/gas, dive on brake) & lateral cornering roll
+        const targetPitch = brakeInput ? 0.055 : isNitroBoosting ? -0.048 : -0.015;
+        const targetRoll = effectiveSteer * Math.min(1, Math.abs(playerState.speed) / 60) * 0.095;
+        playerState.pitch = THREE.MathUtils.damp(playerState.pitch, targetPitch, 9, dt);
+        playerState.roll = THREE.MathUtils.damp(playerState.roll, targetRoll, 9, dt);
 
         // Forward velocity vector uses drifted heading
         playerState.pos.x += Math.sin(playerState.moveYaw) * playerState.speed * dt;
@@ -1693,28 +1412,37 @@ export function Racing3DGame({
             playerState.speed = Math.min(104, playerState.speed + 24);
             playerState.nitro = Math.min(100, playerState.nitro + 30);
             playerState.score += 150 * playerState.combo;
+            playerState.shakeTimer = 0.18;
             setBoostToast('⚡ TURBO BOOST PAD!');
             window.setTimeout(() => setBoostToast(null), 1200);
           }
         }
 
-        // Tire Skid Marks Pooling during drift
+        // Tire Skid Marks + Drift Dust Smoke Pooling (skipped while hovering in Flying/Spacepod vehicles)
         skidCooldown -= dt;
-        if (driftIntensity > 0.42 && skidCooldown <= 0) {
-          skidCooldown = 0.045;
+        const isPlayerHover = vehicleTypeRef.current === 'flying' || vehicleTypeRef.current === 'spacepod';
+        if (driftIntensity > 0.38 && skidCooldown <= 0 && !isPlayerHover) {
+          skidCooldown = 0.042;
           const cosY = Math.cos(playerState.yaw);
           const sinY = Math.sin(playerState.yaw);
           for (const sideS of [-0.95, 0.95]) {
-            dummy.position.set(
-              playerState.pos.x + cosY * sideS - sinY * 1.35,
-              playerState.pos.y + 0.07,
-              playerState.pos.z - sinY * sideS - cosY * 1.35
-            );
+            const wx = playerState.pos.x + cosY * sideS - sinY * 1.35;
+            const wz = playerState.pos.z - sinY * sideS - cosY * 1.35;
+            dummy.position.set(wx, playerState.pos.y + 0.07, wz);
             dummy.rotation.set(0, playerState.yaw, 0);
             dummy.scale.set(1, 1, 1);
             dummy.updateMatrix();
             skidInst.setMatrixAt(skidHead, dummy.matrix);
             skidHead = (skidHead + 1) % SKID_POOL_SIZE;
+            spawnParticle(
+              wx,
+              playerState.pos.y + 0.18,
+              wz,
+              (Math.random() - 0.5) * 2.5,
+              1.6 + Math.random() * 1.8,
+              (Math.random() - 0.5) * 2.5,
+              'dust'
+            );
           }
           skidInst.instanceMatrix.needsUpdate = true;
         }
@@ -1724,17 +1452,21 @@ export function Racing3DGame({
           const sinY = Math.sin(playerState.yaw);
           const cosY = Math.cos(playerState.yaw);
           spawnParticle(
-            playerState.pos.x - sinY * 2.5 + (Math.random() - 0.5) * 0.7,
+            playerState.pos.x - sinY * 2.65 + (Math.random() - 0.5) * 0.65,
             playerState.pos.y + 0.38,
-            playerState.pos.z - cosY * 2.5 + (Math.random() - 0.5) * 0.7,
-            -sinY * 14 + (Math.random() - 0.5) * 3,
-            1.4 + Math.random() * 1.5,
-            -cosY * 14 + (Math.random() - 0.5) * 3
+            playerState.pos.z - cosY * 2.65 + (Math.random() - 0.5) * 0.65,
+            -sinY * 16 + (Math.random() - 0.5) * 3,
+            1.2 + Math.random() * 1.4,
+            -cosY * 16 + (Math.random() - 0.5) * 3,
+            'nitro'
           );
+          if (Math.random() < 0.35) {
+            playerState.shakeTimer = Math.max(playerState.shakeTimer, 0.06);
+          }
         }
 
-        // Track boundary & elevation snapping + Guardrail bounce shake
-        const nearest = findNearestTrackU(playerState.pos.x, playerState.pos.z);
+        // Track boundary & elevation snapping + Curb rumble / Guardrail sparks + Thud audio
+        const nearest = findNearestTrackU(playerState.pos.x, playerState.pos.z, playerState.u);
         evalTrackCenter(nearest.u, _closestPt);
         playerState.pos.y = _closestPt.y;
 
@@ -1742,16 +1474,41 @@ export function Racing3DGame({
         const dist = Math.sqrt(nearest.distSq);
         if (dist > TRACK_HALF_WIDTH) {
           playerState.speed *= 1 - 0.55 * dt;
+          if (Math.abs(playerState.speed) > 25 && Math.random() < 0.4) {
+            spawnParticle(
+              playerState.pos.x + (Math.random() - 0.5) * 1.8,
+              playerState.pos.y + 0.22,
+              playerState.pos.z + (Math.random() - 0.5) * 1.8,
+              (Math.random() - 0.5) * 3,
+              2.2,
+              (Math.random() - 0.5) * 3,
+              'dust'
+            );
+          }
+          if (dist < maxOffTrack && Math.abs(playerState.speed) > 35) {
+            playerState.shakeTimer = Math.max(playerState.shakeTimer, 0.05);
+          }
         }
         if (dist > maxOffTrack) {
           const pushRatio = maxOffTrack / dist;
           playerState.pos.x = _closestPt.x + (playerState.pos.x - _closestPt.x) * pushRatio;
           playerState.pos.z = _closestPt.z + (playerState.pos.z - _closestPt.z) * pushRatio;
-          if (Math.abs(playerState.speed) > 45) {
-            playerState.shakeTimer = 0.25;
-            spawnParticle(playerState.pos.x, playerState.pos.y + 0.6, playerState.pos.z, 0, 6, 0);
+          if (Math.abs(playerState.speed) > 28) {
+            playerState.shakeTimer = 0.26;
+            audioRef.current?.playCollision(Math.min(1, Math.abs(playerState.speed) / 85));
+            for (let s = 0; s < 5; s++) {
+              spawnParticle(
+                playerState.pos.x,
+                playerState.pos.y + 0.55,
+                playerState.pos.z,
+                (Math.random() - 0.5) * 14,
+                4 + Math.random() * 6,
+                (Math.random() - 0.5) * 14,
+                'spark'
+              );
+            }
           }
-          playerState.speed *= 0.85;
+          playerState.speed *= 0.84;
         }
 
         // Lap & progress check
@@ -1762,6 +1519,11 @@ export function Racing3DGame({
         }
         if (prevU > 0.82 && nearest.u < 0.18 && playerState.checkpointHalf) {
           playerState.checkpointHalf = false;
+          const lapDuration = Math.max(1, now - playerState.lapStartMs);
+          playerState.lapStartMs = now;
+          if (playerState.bestLapMs === 0 || lapDuration < playerState.bestLapMs) {
+            playerState.bestLapMs = lapDuration;
+          }
           playerState.score += 500 * playerState.combo;
           if (playerState.lap >= totalLapsRef.current) {
             playerState.finished = true;
@@ -1831,7 +1593,7 @@ export function Racing3DGame({
           p.x += p.vx * dt;
           p.y += p.vy * dt;
           p.z += p.vz * dt;
-          const sc = p.life * 2.2;
+          const sc = (p.life / p.maxLife) * 1.15;
           dummy.position.set(p.x, p.y, p.z);
           dummy.scale.set(sc, sc, sc);
           dummy.rotation.set(p.life * 5, p.life * 3, 0);
@@ -1841,35 +1603,71 @@ export function Racing3DGame({
       }
       if (anyParticleUpdated) partInst.instanceMatrix.needsUpdate = true;
 
-      // Sync Player Mesh + Wheels + Audio
-      playerRig.group.position.copy(playerState.pos);
+      // Sync Player Mesh + Hover/Bounce + Suspension Pitch/Roll + Wheels + Thrusters + Modular Audio
+      const isHoverSpec = vSpec.id === 'flying' || vSpec.id === 'spacepod';
+      const hoverOsc =
+        vSpec.suspensionBounce > 0
+          ? Math.sin(now * (isHoverSpec ? 0.005 : 0.011)) *
+            vSpec.suspensionBounce *
+            (isHoverSpec ? 1 : Math.min(1, Math.abs(playerState.speed) / 45))
+          : 0;
+      const flyingY = isHoverSpec ? vSpec.hoverHeight + hoverOsc : hoverOsc;
+      playerRig.group.position.set(playerState.pos.x, playerState.pos.y + flyingY, playerState.pos.z);
       playerRig.group.rotation.y = playerState.yaw;
+      playerRig.bodyPivot.rotation.x = playerState.pitch;
+      playerRig.bodyPivot.rotation.z =
+        playerState.roll * (isHoverSpec ? 2.4 : vSpec.id === 'hyperbike' ? 3.1 : vSpec.id === 'monster' ? 1.55 : 1.0);
       playerRig.frontLeftPivot.rotation.y = playerState.steerAngle;
       playerRig.frontRightPivot.rotation.y = playerState.steerAngle;
+      const spinMult = 0.42 / Math.max(0.25, vSpec.wheelRadius);
       for (const w of playerRig.wheels) {
-        w.rotation.x += playerState.speed * dt * 1.1;
+        w.rotation.x += playerState.speed * dt * spinMult;
       }
-      playerRig.tailGlow.emissiveIntensity = controlsRef.current.brake ? 2.8 : 0.85;
-      playerRig.nitroFlames[0].visible = isNitroBoosting;
-      playerRig.nitroFlames[1].visible = isNitroBoosting;
-
-      if (oscRef.current && gainRef.current) {
-        if (mutedRef.current || curPhase === 'paused') {
-          gainRef.current.gain.value = 0;
-          if (screechGainRef.current) screechGainRef.current.gain.value = 0;
-          if (nitroGainRef.current) nitroGainRef.current.gain.value = 0;
-        } else {
-          const rpmRatio = Math.min(1, Math.abs(playerState.speed) / 98);
-          oscRef.current.frequency.value = curPhase === 'racing' ? 68 + rpmRatio * 145 : 52;
-          gainRef.current.gain.value = curPhase === 'racing' ? 0.025 + rpmRatio * 0.032 : 0.008;
-          if (screechGainRef.current) {
-            screechGainRef.current.gain.value = curPhase === 'racing' ? driftIntensity * 0.045 : 0;
-          }
-          if (nitroGainRef.current) {
-            nitroGainRef.current.gain.value = isNitroBoosting ? 0.05 : 0;
-          }
+      if (playerRig.thrusters.length > 0) {
+        const pulse = 0.86 + Math.sin(now * 0.018) * 0.18;
+        for (const th of playerRig.thrusters) {
+          th.scale.set(pulse, pulse, pulse);
         }
       }
+      playerRig.tailGlow.emissiveIntensity = controlsRef.current.brake || controlsRef.current.handbrake ? 3.2 : 0.9;
+      playerRig.nitroFlames[0].visible = isNitroBoosting;
+      playerRig.nitroFlames[1].visible = isNitroBoosting;
+      if (isNitroBoosting) {
+        const flicker = 0.88 + Math.random() * 0.42;
+        playerRig.nitroFlames[0].scale.set(1, flicker, 1);
+        playerRig.nitroFlames[1].scale.set(1, flicker, 1);
+      }
+
+      // Compute 5-speed automatic transmission gear & per-gear RPM curve
+      const speedAbs = Math.abs(playerState.speed);
+      const kmhFloat = speedAbs * 3.1;
+      const curGearNum =
+        playerState.speed < -0.5
+          ? 0
+          : kmhFloat < 55
+            ? 1
+            : kmhFloat < 110
+              ? 2
+              : kmhFloat < 165
+                ? 3
+                : kmhFloat < 225
+                  ? 4
+                  : 5;
+      const gearFloor = curGearNum <= 1 ? 0 : curGearNum === 2 ? 48 : curGearNum === 3 ? 102 : curGearNum === 4 ? 156 : 212;
+      const gearCeil = curGearNum <= 1 ? 58 : curGearNum === 2 ? 114 : curGearNum === 3 ? 170 : curGearNum === 4 ? 230 : 326;
+      const rpmNorm = curGearNum === 0
+        ? Math.min(1, kmhFloat / 65)
+        : Math.max(0.18, Math.min(1, (kmhFloat - gearFloor) / Math.max(10, gearCeil - gearFloor)));
+
+      audioRef.current?.update({
+        rpmRatio: rpmNorm,
+        speedAbs,
+        gear: Math.max(1, curGearNum),
+        driftIntensity,
+        isNitro: isNitroBoosting,
+        isRacing: curPhase === 'racing',
+        muted: mutedRef.current || curPhase === 'paused',
+      });
 
       // AI Bots update + Near-Miss Combo Detector
       for (let i = 0; i < activeBots.length; i++) {
@@ -1898,10 +1696,14 @@ export function Racing3DGame({
         evalTrackTangent(b.u, _botTan);
         b.x = _botPos.x - _botTan.z * b.laneOffset;
         b.z = _botPos.z + _botTan.x * b.laneOffset;
-        b.rig.group.position.set(b.x, _botPos.y, b.z);
+        const bHover =
+          b.vehicleType === 'flying' || b.vehicleType === 'spacepod'
+            ? 1.55 + Math.sin(now * 0.005 + i) * 0.25
+            : 0;
+        b.rig.group.position.set(b.x, _botPos.y + bHover, b.z);
         b.rig.group.rotation.y = Math.atan2(_botTan.x, _botTan.z);
         for (const w of b.rig.wheels) {
-          w.rotation.x += b.speed * dt * 1.1;
+          w.rotation.x += b.speed * dt * 1.05;
         }
 
         // Near-miss combo scoring when overtaking bots cleanly at speed
@@ -1953,13 +1755,16 @@ export function Racing3DGame({
       }
 
       if (curPhase === 'setup') {
-        const orbitAngle = now * 0.00035;
+        // Unobstructed fullscreen showroom orbit framing the selected vehicle right in the center
+        const orbitAngle = now * 0.00042;
+        const focusY = isHoverSpec ? 2.4 : vSpec.id === 'monster' ? 1.85 : 1.05;
+        const dist = vSpec.id === 'monster' ? 9.6 : isHoverSpec ? 9.4 : vSpec.id === 'hyperbike' ? 6.8 : 8.4;
         camera.position.set(
-          playerState.pos.x + Math.sin(orbitAngle) * 11,
-          playerState.pos.y + 4.4,
-          playerState.pos.z + Math.cos(orbitAngle) * 11
+          playerState.pos.x + Math.sin(orbitAngle) * dist,
+          playerState.pos.y + focusY + 2.0,
+          playerState.pos.z + Math.cos(orbitAngle) * dist
         );
-        camera.lookAt(playerState.pos.x, playerState.pos.y + 0.9, playerState.pos.z);
+        camera.lookAt(playerState.pos.x, playerState.pos.y + focusY * 0.72, playerState.pos.z);
       } else {
         const camMode = cameraModeRef.current;
         const shakeX = playerState.shakeTimer > 0 ? (Math.random() - 0.5) * 0.45 : 0;
@@ -2027,13 +1832,19 @@ export function Racing3DGame({
         );
       }
 
-      // Throttled HUD updates (~10Hz)
-      if (now - lastHudUpdate > 100) {
+      // Throttled HUD updates (~8Hz) for silky frame pacing
+      if (now - lastHudUpdate > 125) {
         lastHudUpdate = now;
-        const kmh = Math.max(0, Math.round(Math.abs(playerState.speed) * 3.1));
+        const kmh = Math.max(0, Math.round(kmhFloat));
+        setHudFps(currentFps);
+        if (curPhase === 'setup' || curPhase === 'paused') {
+          // Skip heavy minimap & standings React state updates while showroom/paused
+        } else {
         setHudSpeed(kmh);
-        setHudRpmPct(Math.min(100, Math.round(14 + (Math.abs(playerState.speed) / 98) * 86)));
+        setHudGear(curGearNum === 0 ? 'R' : String(curGearNum));
+        setHudRpmPct(Math.round(rpmNorm * 100));
         setHudLap(playerState.lap);
+        setHudBestLapMs(playerState.bestLapMs);
         setHudNitro(Math.round(playerState.nitro));
         setHudFps(currentFps);
         setHudScore(playerState.score);
@@ -2116,9 +1927,18 @@ export function Racing3DGame({
         setHudPosition(posIdx);
         setHudTotalRacers(rows.length);
         setStandings(rows);
+        }
       }
 
-      renderer.render(scene, camera);
+      if (!softGl && composer && qualityRef.current === 'high') {
+        try {
+          composer.render();
+        } catch {
+          renderer.render(scene, camera);
+        }
+      } else {
+        renderer.render(scene, camera);
+      }
       if (softGl) afterDraw(tick);
       else frameId = requestAnimationFrame(tick);
     };
@@ -2130,14 +1950,12 @@ export function Racing3DGame({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       ro.disconnect();
-      scene.traverse((obj) => {
-        const m = obj as THREE.Mesh;
-        if (m.geometry) m.geometry.dispose();
-        if (m.material) {
-          const arr = Array.isArray(m.material) ? m.material : [m.material];
-          arr.forEach((mat) => mat.dispose());
-        }
-      });
+      try {
+        composer?.dispose();
+      } catch {
+        // ignore
+      }
+      disposeObject3D(scene);
       asphaltTex.dispose();
       curbTex.dispose();
       terrainTex.dispose();
@@ -2201,319 +2019,256 @@ export function Racing3DGame({
         </div>
       )}
 
-      {/* Lobby / Start Menu Modal (no backdrop-blur over WebGL) */}
-      {phase === 'setup' && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center p-3 pt-14 overflow-y-auto bg-slate-950/75">
-          <div className="w-full max-w-xl rounded-3xl bg-slate-900 border border-cyan-500/40 p-5 sm:p-6 shadow-2xl space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-display text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
-                  <span>🏎️</span>
-                  Nitro Circuit 3D Ultra-HD
-                </h2>
-                <p className="text-xs text-slate-300">
-                  60 FPS HDR Racing · Drift Combos · AI Rivals or Same-Server Friends
-                </p>
+      {/* Open Fullscreen Live 3D Showroom Overlay (unobstructed car preview!) */}
+      {phase === 'setup' && (() => {
+        const activeSpec = getVehicleSpec(vehicleType);
+        return (
+          <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-5 pt-14 sm:pt-16">
+            {/* Slim Top Control Strip */}
+            <div className="pointer-events-auto mx-auto w-full max-w-5xl flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-950/78 border border-white/15 px-3.5 py-2.5 shadow-xl">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="text-2xl leading-none">{activeSpec.emoji}</span>
+                <div className="min-w-0">
+                  <h2 className="font-display text-sm sm:text-base font-black tracking-tight text-white truncate">
+                    {activeSpec.name}
+                  </h2>
+                  <p className="text-[11px] text-cyan-300 truncate">{activeSpec.tagline}</p>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                {highScore > 0 && (
-                  <span className="rounded-lg bg-slate-800 border border-slate-700 text-cyan-300 px-2.5 py-1 text-[11px] font-black">
-                    Best: {highScore.toLocaleString()}
-                  </span>
-                )}
-                {isNewYearDoubleXpWeek() && (
-                  <span className="rounded-lg bg-amber-400 text-slate-950 px-2.5 py-1 text-[11px] font-black">
-                    2× New Year EXP
-                  </span>
-                )}
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {/* Solo vs Friends */}
+                <div className="inline-flex rounded-xl bg-slate-900 border border-slate-700 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => { playTap(); setMode('bots'); }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
+                      mode === 'bots' ? 'bg-cyan-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Bot className="h-3.5 w-3.5" /> Solo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { playTap(); setMode('friends'); }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
+                      mode === 'friends' ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Users className="h-3.5 w-3.5" /> Friends
+                  </button>
+                </div>
+
+                {/* Assists */}
+                <button
+                  type="button"
+                  onClick={() => { playTap(); setAutoTurn((p) => !p); }}
+                  className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 ${
+                    autoTurn ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200' : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  Auto-Turn {autoTurn ? 'ON' : 'OFF'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { playTap(); setAutoAccelerate((p) => !p); }}
+                  className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 ${
+                    autoAccelerate ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200' : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  Auto-Gas {autoAccelerate ? 'ON' : 'OFF'}
+                </button>
+
+                {/* Graphics Quality */}
+                <div className="hidden md:inline-flex rounded-xl bg-slate-900 border border-slate-700 p-0.5">
+                  {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => { playTap(); setQuality(q); }}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-extrabold capitalize ${
+                        quality === q ? 'bg-white text-slate-950' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            {/* Mode Toggle */}
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-950 border border-slate-800">
-              <button
-                type="button"
-                onClick={() => {
-                  playTap();
-                  setMode('bots');
-                }}
-                className={`min-h-[42px] rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors ${
-                  mode === 'bots' ? 'bg-cyan-500 text-slate-950' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Bot className="h-4 w-4" />
-                Solo vs AI Bots
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  playTap();
-                  setMode('friends');
-                }}
-                className={`min-h-[42px] rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors ${
-                  mode === 'friends' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Users className="h-4 w-4" />
-                Friends Multiplayer Server
-              </button>
-            </div>
+            {/* Optional Compact Friends Room Strip */}
+            {mode === 'friends' && (
+              <div className="pointer-events-auto mx-auto mt-2 flex flex-wrap items-center gap-2 rounded-2xl bg-slate-950/85 border border-indigo-400/50 px-3.5 py-2 text-xs shadow-lg">
+                <Wifi className={`h-3.5 w-3.5 ${wsConnected ? 'text-emerald-400' : 'text-amber-400'}`} />
+                <span className="font-bold text-slate-200">{wsConnected ? 'Room Ready' : 'Connecting…'}</span>
+                <input
+                  type="text"
+                  maxLength={12}
+                  value={roomCodeInput}
+                  onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                  className="w-24 h-7 rounded-lg bg-slate-900 border border-slate-700 px-2 font-mono text-[11px] font-bold uppercase"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(activeRoomId).catch(() => {});
+                    playTap();
+                    setCopiedRoom(true);
+                    window.setTimeout(() => setCopiedRoom(false), 1500);
+                  }}
+                  className="h-7 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold inline-flex items-center gap-1"
+                >
+                  <Copy className="h-3 w-3" /> {copiedRoom ? 'Copied' : 'Copy'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openInviteModal({ presetGameId: 'racing3d', presetRoomId: activeRoomId })}
+                  className="h-7 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-extrabold inline-flex items-center gap-1"
+                >
+                  <UserPlus className="h-3 w-3" /> Invite
+                </button>
+                <span className="text-[11px] text-slate-400">{roomPlayers.length} online</span>
+              </div>
+            )}
 
-            {/* Car Livery Picker */}
-            <div>
-              <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                Choose Your Supercar Paint
-              </span>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                {CAR_LIVERIES.map((liv) => {
-                  const active = selectedLivery.id === liv.id;
+            {/* Spacer keeps entire middle viewport open for 3D car showcase */}
+            <div className="flex-1" />
+
+            {/* Sleek Bottom Garage Dock */}
+            <div className="pointer-events-auto mx-auto w-full max-w-5xl rounded-3xl bg-slate-950/84 border border-white/15 p-3 sm:p-4 shadow-2xl space-y-3">
+              {/* 10 Vehicle Types */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 sm:gap-2">
+                {VEHICLE_SPECS.map((v) => {
+                  const active = vehicleType === v.id;
                   return (
                     <button
-                      key={liv.id}
+                      key={v.id}
                       type="button"
                       onClick={() => {
                         playTap();
-                        setSelectedLivery(liv);
+                        setVehicleType(v.id);
                       }}
-                      className={`rounded-xl p-2 border text-center transition-all ${
+                      className={`rounded-2xl px-2 py-2 border text-center transition-all ${
                         active
-                          ? 'border-cyan-400 bg-cyan-500/15 ring-2 ring-cyan-400/50'
-                          : 'border-slate-700 bg-slate-950 hover:border-slate-500'
+                          ? 'bg-cyan-500/20 border-cyan-400 text-white shadow-sm scale-[1.02]'
+                          : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:border-slate-600'
                       }`}
                     >
-                      <span
-                        className="mx-auto block h-5 w-8 rounded-md border border-white/25"
-                        style={{ backgroundColor: liv.css }}
-                      />
-                      <span className="mt-1 block text-[10px] font-bold truncate">{liv.name.split(' ')[0]}</span>
+                      <span className="text-xl sm:text-2xl leading-none block">{v.emoji}</span>
+                      <span className="mt-1 block text-[10px] sm:text-[11px] font-extrabold truncate">
+                        {v.name}
+                      </span>
                     </button>
                   );
                 })}
               </div>
-            </div>
 
-            {/* Graphics Quality Preset */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-950 border border-slate-800 px-3 py-2">
-              <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-                Graphics Quality:
-              </span>
-              <div className="flex items-center gap-1">
-                {(['ultra', 'high', 'performance'] as GraphicsQuality[]).map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => {
-                      playTap();
-                      setQuality(q);
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold capitalize transition-colors ${
-                      quality === q
-                        ? 'bg-cyan-500 text-slate-950'
-                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                    }`}
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Race Settings */}
-            {mode === 'bots' ? (
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <span className="block text-[10px] font-bold uppercase text-slate-400 mb-1">AI Rivals</span>
-                  <select
-                    value={botCount}
-                    onChange={(e) => setBotCount(Number(e.target.value))}
-                    className="w-full h-10 rounded-xl bg-slate-950 border border-slate-700 px-2.5 text-xs font-bold"
-                  >
-                    <option value={3}>3 Bots</option>
-                    <option value={5}>5 Bots</option>
-                    <option value={7}>7 Bots</option>
-                  </select>
-                </div>
-                <div>
-                  <span className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Difficulty</span>
-                  <select
-                    value={botDifficulty}
-                    onChange={(e) => setBotDifficulty(e.target.value as 'casual' | 'pro' | 'apex')}
-                    className="w-full h-10 rounded-xl bg-slate-950 border border-slate-700 px-2.5 text-xs font-bold"
-                  >
-                    <option value="casual">Casual</option>
-                    <option value="pro">Pro</option>
-                    <option value="apex">Apex Legend</option>
-                  </select>
-                </div>
-                <div>
-                  <span className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Laps</span>
-                  <select
-                    value={totalLaps}
-                    onChange={(e) => setTotalLaps(Number(e.target.value))}
-                    className="w-full h-10 rounded-xl bg-slate-950 border border-slate-700 px-2.5 text-xs font-bold"
-                  >
-                    <option value={2}>2 Laps</option>
-                    <option value={3}>3 Laps</option>
-                    <option value={5}>5 Laps</option>
-                  </select>
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-2xl bg-slate-950 border border-indigo-500/40 p-3.5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold">
-                    <Wifi className={`h-4 w-4 ${wsConnected ? 'text-emerald-400' : 'text-amber-400'}`} />
-                    <span>{wsConnected ? `Connected · Server Room ${activeRoomId}` : 'Connecting to Race Server…'}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openInviteModal({
-                        presetGameId: 'racing3d',
-                        presetRoomId: activeRoomId,
-                      })
-                    }
-                    className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold inline-flex items-center gap-1"
-                  >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    Invite Friend
-                  </button>
+              {/* Paint swatches + Quick Stats + Laps + Big Start Button */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-white/10">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 mr-1">Paint</span>
+                  {CAR_LIVERIES.map((liv) => {
+                    const active = selectedLivery.id === liv.id;
+                    return (
+                      <button
+                        key={liv.id}
+                        type="button"
+                        title={liv.name}
+                        onClick={() => {
+                          playTap();
+                          setSelectedLivery(liv);
+                        }}
+                        className={`h-7 w-7 rounded-full border-2 transition-transform ${
+                          active ? 'border-white scale-110 ring-2 ring-cyan-400/70' : 'border-white/25 hover:scale-105'
+                        }`}
+                        style={{ backgroundColor: liv.css }}
+                      />
+                    );
+                  })}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="text-[11px] font-bold text-slate-400">Room Code:</label>
-                  <input
-                    type="text"
-                    maxLength={12}
-                    value={roomCodeInput}
-                    onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                    className="w-32 h-9 rounded-lg bg-slate-900 border border-slate-700 px-2.5 font-mono text-xs font-bold uppercase"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(activeRoomId).catch(() => {});
-                      playTap();
-                      setCopiedRoom(true);
-                      window.setTimeout(() => setCopiedRoom(false), 1500);
-                    }}
-                    className="h-9 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold inline-flex items-center gap-1"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    {copiedRoom ? 'Copied!' : 'Copy'}
-                  </button>
-                  <label className="ml-auto inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={fillBotsInMp}
-                      onChange={(e) => setFillBotsInMp(e.target.checked)}
-                      className="rounded"
-                    />
-                    Add AI Bots
-                  </label>
+                {/* Simple 3-stat readout */}
+                <div className="hidden md:flex items-center gap-4 text-[10px] font-bold text-slate-300">
+                  {[
+                    { label: 'Speed', val: activeSpec.speedRating, color: 'bg-cyan-400' },
+                    { label: 'Grip', val: activeSpec.gripRating, color: 'bg-emerald-400' },
+                    { label: 'Nitro', val: activeSpec.nitroRating, color: 'bg-amber-400' },
+                  ].map((s) => (
+                    <div key={s.label} className="flex items-center gap-1.5">
+                      <span className="uppercase text-slate-400">{s.label}</span>
+                      <div className="flex gap-0.5">
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <span
+                            key={n}
+                            className={`h-2 w-2.5 rounded-xs ${n <= s.val ? s.color : 'bg-slate-700'}`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {roomPlayers.length === 0 ? (
-                    <span className="text-[11px] text-slate-400">
-                      Waiting in grid… share Room Code or click Invite Friend.
-                    </span>
-                  ) : (
-                    roomPlayers.map((p) => (
-                      <span
-                        key={p.uid}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1 text-[11px] font-bold"
-                      >
-                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: p.carColor }} />
-                        <span>{p.name}</span>
-                      </span>
-                    ))
+                <div className="flex items-center gap-2 ml-auto">
+                  {mode === 'bots' && (
+                    <select
+                      value={totalLaps}
+                      onChange={(e) => setTotalLaps(Number(e.target.value))}
+                      className="h-11 rounded-xl bg-slate-900 border border-slate-700 px-2.5 text-xs font-bold text-white"
+                      aria-label="Laps"
+                    >
+                      <option value={2}>2 Laps</option>
+                      <option value={3}>3 Laps</option>
+                      <option value={5}>5 Laps</option>
+                    </select>
                   )}
+                  <button
+                    type="button"
+                    onClick={startRaceAction}
+                    className="min-h-[44px] px-6 sm:px-8 rounded-2xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:brightness-110 text-slate-950 text-sm font-black inline-flex items-center gap-2 shadow-lg active:scale-95"
+                  >
+                    <Play className="h-4 w-4 fill-current" />
+                    {mode === 'friends' ? 'Race Friends' : 'Play Race'}
+                  </button>
                 </div>
               </div>
-            )}
-
-            {/* Driving Assist & Nitro Controls */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  playTap();
-                  setAutoTurn((p) => !p);
-                }}
-                className={`p-2.5 rounded-xl border text-left transition-colors flex items-center justify-between ${
-                  autoTurn
-                    ? 'bg-emerald-500/15 border-emerald-500/50 text-white'
-                    : 'bg-slate-950 border-slate-800 text-slate-400'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs font-black text-slate-100">
-                    <Compass className={`h-4 w-4 ${autoTurn ? 'text-emerald-400' : 'text-slate-500'}`} />
-                    <span>Auto-Turn Steering Assist</span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 mt-0.5">Smoothly steers curves & keeps car on track</p>
-                </div>
-                <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${autoTurn ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>
-                  {autoTurn ? 'ON' : 'OFF'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  playTap();
-                  setAutoAccelerate((p) => !p);
-                }}
-                className={`p-2.5 rounded-xl border text-left transition-colors flex items-center justify-between ${
-                  autoAccelerate
-                    ? 'bg-cyan-500/15 border-cyan-500/50 text-white'
-                    : 'bg-slate-950 border-slate-800 text-slate-400'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs font-black text-slate-100">
-                    <Zap className={`h-4 w-4 ${autoAccelerate ? 'text-cyan-400' : 'text-slate-500'}`} />
-                    <span>Auto-Gas + Front Nitro</span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 mt-0.5">Cruises forward; Front / Gas = Nitro Boost!</p>
-                </div>
-                <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${autoAccelerate ? 'bg-cyan-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>
-                  {autoAccelerate ? 'ON' : 'OFF'}
-                </span>
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <p className="text-[11px] text-slate-400">
-                <span className="text-emerald-300 font-bold">T</span> Auto-Turn ·{' '}
-                <span className="text-cyan-300 font-bold">W / Gas</span> Nitro Boost ·{' '}
-                <span className="text-slate-200 font-bold">S/Down</span> Brake ·{' '}
-                <span className="text-amber-300 font-bold">C</span> Cam ·{' '}
-                <span className="text-slate-200 font-bold">Esc</span> Pause
-              </p>
-              <button
-                type="button"
-                onClick={startRaceAction}
-                className="min-h-[44px] px-6 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:brightness-110 text-white text-sm font-black inline-flex items-center gap-2 shadow-lg active:scale-95"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                {mode === 'friends' ? 'Start Server Race' : 'Start Race'}
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
-      {/* Countdown Overlay */}
+      {/* F1-Style 5-Light Start Countdown Gantry */}
       {phase === 'countdown' && (
         <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center">
-          <div className="rounded-3xl bg-slate-950/90 border-2 border-cyan-400 px-12 py-6 text-center shadow-2xl">
-            <p className="font-display text-6xl sm:text-7xl font-black tracking-tight text-cyan-300">
+          <div className="rounded-3xl bg-slate-950/92 border-2 border-slate-700 px-8 py-6 text-center shadow-2xl space-y-4">
+            <div className="flex items-center justify-center gap-3">
+              {[1, 2, 3, 4, 5].map((pod) => {
+                const lit = countdownLights >= pod;
+                return (
+                  <div
+                    key={pod}
+                    className="rounded-xl bg-slate-900 border border-slate-700 p-2 flex flex-col gap-2"
+                  >
+                    <span
+                      className={`h-5 w-5 sm:h-6 sm:w-6 rounded-full transition-colors ${
+                        lit ? 'bg-red-500 shadow-[0_0_18px_rgba(239,68,68,0.95)]' : 'bg-slate-800'
+                      }`}
+                    />
+                    <span
+                      className={`h-5 w-5 sm:h-6 sm:w-6 rounded-full transition-colors ${
+                        lit ? 'bg-red-500 shadow-[0_0_18px_rgba(239,68,68,0.95)]' : 'bg-slate-800'
+                      }`}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            <p className="font-display text-xl sm:text-2xl font-black tracking-wider text-cyan-300 uppercase">
               {countdownText}
             </p>
-            <p className="mt-1 text-xs font-bold uppercase tracking-widest text-slate-300">Engines Ready</p>
           </div>
         </div>
       )}
@@ -2547,6 +2302,17 @@ export function Racing3DGame({
                     {formatTimer(hudElapsedMs)}
                   </p>
                 </div>
+                {hudBestLapMs > 0 && (
+                  <>
+                    <div className="h-6 w-px bg-slate-800" />
+                    <div>
+                      <p className="text-[9px] font-bold uppercase text-amber-400">Best Lap</p>
+                      <p className="font-mono text-xs sm:text-sm font-bold text-amber-300 tabular-nums">
+                        {formatTimer(hudBestLapMs)}
+                      </p>
+                    </div>
+                  </>
+                )}
                 <div className="h-6 w-px bg-slate-800" />
                 <div>
                   <p className="text-[9px] font-bold uppercase text-slate-400">Score</p>
@@ -2694,18 +2460,30 @@ export function Racing3DGame({
             </div>
           )}
 
-          {/* Speedometer, RPM & Nitro Gauge + Respawn button */}
-          <div className="pointer-events-none fixed bottom-24 sm:bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 rounded-2xl bg-slate-950/90 border border-slate-700 px-4 py-2 shadow-xl">
-            <div className="flex items-center gap-2">
-              <Gauge className="h-4 w-4 text-cyan-400" />
-              <span className="font-display text-2xl font-black tabular-nums text-white">{hudSpeed}</span>
+          {/* Speedometer, Gear Indicator, Segmented RPM Bar & Nitro Gauge + Respawn */}
+          <div className="pointer-events-none fixed bottom-24 sm:bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 rounded-2xl bg-slate-950/92 border border-slate-700 px-4 py-2 shadow-xl">
+            <div className="flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-slate-900 border border-cyan-500/40 flex flex-col items-center justify-center leading-none">
+                <span className="text-[8px] font-bold text-slate-400">G</span>
+                <span className="font-display text-base font-black text-amber-400">{hudGear}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Gauge className="h-4 w-4 text-cyan-400" />
+                <span className="font-display text-2xl font-black tabular-nums text-white">{hudSpeed}</span>
+              </div>
               <div className="flex flex-col">
                 <span className="text-[9px] font-bold text-slate-400 leading-none">KM/H</span>
-                <div className="mt-1 h-1 w-10 rounded-full bg-slate-800 overflow-hidden">
-                  <div
-                    className={`h-full ${hudRpmPct > 85 ? 'bg-rose-500' : 'bg-amber-400'}`}
-                    style={{ width: `${hudRpmPct}%` }}
-                  />
+                <div className="mt-1 flex items-center gap-0.5">
+                  {[0, 1, 2, 3, 4, 5, 6, 7].map((seg) => {
+                    const active = hudRpmPct >= (seg + 1) * 12;
+                    const color = seg >= 6 ? 'bg-rose-500' : seg >= 4 ? 'bg-amber-400' : 'bg-emerald-400';
+                    return (
+                      <span
+                        key={seg}
+                        className={`h-1.5 w-1.5 rounded-xs ${active ? color : 'bg-slate-800'}`}
+                      />
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -2764,11 +2542,21 @@ export function Racing3DGame({
             <div className="pointer-events-auto flex items-center gap-2">
               <button
                 type="button"
+                onPointerDown={() => (controlsRef.current.handbrake = true)}
+                onPointerUp={() => (controlsRef.current.handbrake = false)}
+                onPointerLeave={() => (controlsRef.current.handbrake = false)}
+                onPointerCancel={() => (controlsRef.current.handbrake = false)}
+                className="h-14 px-3.5 rounded-2xl bg-amber-500/95 border border-amber-300 active:scale-95 text-[11px] font-black text-slate-950 shadow-lg"
+              >
+                DRIFT
+              </button>
+              <button
+                type="button"
                 onPointerDown={() => (controlsRef.current.nitro = true)}
                 onPointerUp={() => (controlsRef.current.nitro = false)}
                 onPointerLeave={() => (controlsRef.current.nitro = false)}
                 onPointerCancel={() => (controlsRef.current.nitro = false)}
-                className="h-14 px-4 rounded-2xl bg-cyan-600/95 border border-cyan-300 active:scale-95 text-xs font-black text-slate-950 shadow-lg"
+                className="h-14 px-3.5 rounded-2xl bg-cyan-600/95 border border-cyan-300 active:scale-95 text-[11px] font-black text-slate-950 shadow-lg"
               >
                 NITRO
               </button>

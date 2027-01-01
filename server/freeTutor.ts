@@ -1847,55 +1847,135 @@ export function generateFreeSvgArtwork(
       : aspectRatio === '9:16'
         ? { w: 540, h: 960 }
         : { w: 720, h: 720 };
+  const w = dims.w;
+  const h = dims.h;
+  const low = `${cleanPrompt} ${style}`.toLowerCase();
   const t = pickArtTheme(cleanPrompt, style);
-  const cx = dims.w / 2;
-  const cy = dims.h * 0.42;
-  const rMain = Math.min(dims.w, dims.h) * 0.22;
-  const starPts = Array.from({ length: 14 }, (_, i) => {
-    const sx = Math.round(((i * 97 + cleanPrompt.length * 31) % 90 + 5) * (dims.w / 100));
-    const sy = Math.round(((i * 53 + i * i * 7) % 58 + 5) * (dims.h / 100));
-    const sr = (i % 3) + 1.5;
-    return `<circle cx="${sx}" cy="${sy}" r="${sr}" fill="${t.accent}" opacity="${(0.35 + (i % 4) * 0.16).toFixed(2)}" />`;
+  const cx = w / 2;
+  const cy = h * 0.42;
+  const rMain = Math.min(w, h) * 0.2;
+  const seed = cleanPrompt.split('').reduce((a, c) => a + c.charCodeAt(0), 17);
+
+  const stars = Array.from({ length: 28 }, (_, i) => {
+    const sx = Math.round((((i * 97 + seed * 31) % 94) + 3) * (w / 100));
+    const sy = Math.round((((i * 53 + i * i * 7 + seed) % 62) + 3) * (h / 100));
+    const sr = i % 5 === 0 ? 2.8 : i % 3 === 0 ? 1.8 : 1.1;
+    const op = (0.3 + (i % 5) * 0.14).toFixed(2);
+    return `<circle cx="${sx}" cy="${sy}" r="${sr}" fill="#ffffff" opacity="${op}"/>`;
   }).join('');
+
+  let sceneLayer = '';
+  if (/neon|cyber|synth|gaming|future|city|car|electric/.test(low)) {
+    const horizon = h * 0.62;
+    const stripes = Array.from({ length: 5 }, (_, i) => {
+      const sy = cy + rMain * (0.1 + i * 0.19);
+      return `<rect x="${cx - rMain}" y="${sy}" width="${rMain * 2}" height="${5 + i * 2}" fill="${t.bg1}" opacity="0.65"/>`;
+    }).join('');
+    const gridLines = Array.from({ length: 9 }, (_, i) => {
+      const bx = ((i - 4) / 4) * w * 0.95 + cx;
+      return `<line x1="${cx}" y1="${horizon}" x2="${bx}" y2="${h}" stroke="${t.accent2}" stroke-width="1.6" opacity="0.45"/>`;
+    }).join('');
+    const hLines = Array.from({ length: 6 }, (_, i) => {
+      const ly = horizon + Math.pow((i + 1) / 6, 1.55) * (h - horizon);
+      return `<line x1="0" y1="${ly.toFixed(1)}" x2="${w}" y2="${ly.toFixed(1)}" stroke="${t.accent2}" stroke-width="1.4" opacity="${(0.2 + i * 0.08).toFixed(2)}"/>`;
+    }).join('');
+    const towers = Array.from({ length: 12 }, (_, i) => {
+      const bw = Math.round(w / 13);
+      const bh = Math.round(h * (0.08 + ((i * 37 + seed) % 16) * 0.012));
+      const bx = Math.round(i * (w / 12));
+      return `<rect x="${bx}" y="${horizon - bh}" width="${bw}" height="${bh + 4}" fill="${t.bg1}" opacity="0.9"/><rect x="${bx + 6}" y="${horizon - bh + 12}" width="6" height="4" fill="${t.accent}" opacity="0.8"/><rect x="${bx + bw - 14}" y="${horizon - bh + 24}" width="6" height="4" fill="${t.accent2}" opacity="0.7"/>`;
+    }).join('');
+    sceneLayer = `${stars}
+      <circle cx="${cx}" cy="${cy + 16}" r="${rMain}" fill="url(#sunGrad)"/>
+      ${stripes}
+      ${towers}
+      <rect x="0" y="${horizon}" width="${w}" height="${h - horizon}" fill="${t.bg1}" opacity="0.88"/>
+      ${gridLines}${hLines}`;
+  } else if (/space|galaxy|star|moon|planet|rocket|cosmos|orbit/.test(low)) {
+    sceneLayer = `${stars}
+      <ellipse cx="${cx - w * 0.14}" cy="${cy + h * 0.08}" rx="${rMain * 1.9}" ry="${rMain * 0.5}" fill="${t.accent2}" opacity="0.16" transform="rotate(-18 ${cx} ${cy})"/>
+      <ellipse cx="${cx}" cy="${cy}" rx="${rMain * 1.9}" ry="${rMain * 0.42}" fill="none" stroke="${t.accent}" stroke-width="8" opacity="0.45" transform="rotate(-18 ${cx} ${cy})"/>
+      <circle cx="${cx}" cy="${cy}" r="${rMain * 0.88}" fill="url(#sunGrad)"/>
+      <circle cx="${cx - rMain * 0.25}" cy="${cy - rMain * 0.22}" r="${rMain * 0.24}" fill="#ffffff" opacity="0.16"/>
+      <ellipse cx="${cx}" cy="${cy}" rx="${rMain * 1.9}" ry="${rMain * 0.42}" fill="none" stroke="${t.accent}" stroke-width="3" opacity="0.85" transform="rotate(-18 ${cx} ${cy})" stroke-dasharray="140 80"/>
+      <circle cx="${w * 0.79}" cy="${h * 0.24}" r="${rMain * 0.26}" fill="${t.accent2}" opacity="0.85"/>
+      <path d="M ${w * 0.2} ${h * 0.72} Q ${w * 0.42} ${h * 0.56} ${w * 0.68} ${h * 0.34}" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.55" stroke-dasharray="6 8"/>
+      <path d="M 0 ${h * 0.82} Q ${w * 0.32} ${h * 0.72} ${w * 0.66} ${h * 0.84} T ${w} ${h * 0.78} L ${w} ${h} L 0 ${h} Z" fill="${t.bg1}" opacity="0.9"/>`;
+  } else if (/ocean|sea|water|wave|beach|rain/.test(low)) {
+    const rays = Array.from({ length: 5 }, (_, i) => {
+      const rx = cx + (i - 2) * (w * 0.14);
+      return `<polygon points="${cx},${cy - 40} ${rx - 32},${h * 0.72} ${rx + 32},${h * 0.72}" fill="#ffffff" opacity="0.06"/>`;
+    }).join('');
+    sceneLayer = `${rays}
+      <circle cx="${cx}" cy="${h * 0.48}" r="${rMain * 0.9}" fill="url(#sunGrad)" opacity="0.92"/>
+      <path d="M 0 ${h * 0.56} Q ${w * 0.25} ${h * 0.51} ${w * 0.5} ${h * 0.56} T ${w} ${h * 0.54} L ${w} ${h} L 0 ${h} Z" fill="${t.bg2}" opacity="0.72"/>
+      <path d="M 0 ${h * 0.64} Q ${w * 0.22} ${h * 0.58} ${w * 0.48} ${h * 0.65} T ${w} ${h * 0.62} L ${w} ${h} L 0 ${h} Z" fill="${t.accent2}" opacity="0.4"/>
+      <path d="M 0 ${h * 0.72} Q ${w * 0.3} ${h * 0.66} ${w * 0.62} ${h * 0.73} T ${w} ${h * 0.69} L ${w} ${h} L 0 ${h} Z" fill="${t.bg1}" opacity="0.88"/>
+      <rect x="${cx - rMain * 0.55}" y="${h * 0.6}" width="${rMain * 1.1}" height="4" rx="2" fill="#ffffff" opacity="0.45"/>
+      <rect x="${cx - rMain * 0.35}" y="${h * 0.65}" width="${rMain * 0.7}" height="3" rx="2" fill="#ffffff" opacity="0.35"/>`;
+  } else if (/forest|nature|plant|leaf|tree|mountain|earth|garden|eco/.test(low)) {
+    const pines = Array.from({ length: 14 }, (_, i) => {
+      const px = Math.round((i / 13) * w);
+      const ph = 42 + ((i * 29 + seed) % 38);
+      return `<polygon points="${px},${h * 0.8 - ph} ${px - 22},${h * 0.84} ${px + 22},${h * 0.84}" fill="${t.bg1}" opacity="0.92"/>`;
+    }).join('');
+    sceneLayer = `${stars}
+      <circle cx="${cx}" cy="${cy}" r="${rMain * 0.86}" fill="url(#sunGrad)" opacity="0.92"/>
+      <polygon points="0,${h * 0.76} ${w * 0.26},${h * 0.44} ${w * 0.52},${h * 0.76}" fill="${t.bg2}" opacity="0.82"/>
+      <polygon points="${w * 0.26},${h * 0.44} ${w * 0.38},${h * 0.6} ${w * 0.18},${h * 0.59}" fill="#ffffff" opacity="0.22"/>
+      <polygon points="${w * 0.28},${h * 0.78} ${w * 0.6},${h * 0.38} ${w * 0.96},${h * 0.78}" fill="${t.bg1}" opacity="0.88"/>
+      <polygon points="${w * 0.6},${h * 0.38} ${w * 0.7},${h * 0.51} ${w * 0.53},${h * 0.5}" fill="${t.accent}" opacity="0.25"/>
+      ${pines}
+      <rect x="0" y="${h * 0.79}" width="${w}" height="${h * 0.22}" fill="${t.bg1}"/>`;
+  } else {
+    sceneLayer = `${stars}
+      <circle cx="${cx}" cy="${cy}" r="${rMain * 1.45}" fill="none" stroke="${t.accent2}" stroke-width="1.8" stroke-dasharray="8 10" opacity="0.5"/>
+      <polygon points="${cx},${cy - rMain * 1.05} ${cx + rMain * 0.95},${cy} ${cx},${cy + rMain * 1.05} ${cx - rMain * 0.95},${cy}" fill="${t.accent2}" opacity="0.16" stroke="${t.accent2}" stroke-width="1.5"/>
+      <circle cx="${cx}" cy="${cy}" r="${rMain * 0.74}" fill="url(#sunGrad)"/>
+      <path d="M 0 ${h * 0.66} C ${w * 0.25} ${h * 0.52}, ${w * 0.5} ${h * 0.74}, ${w} ${h * 0.58} L ${w} ${h} L 0 ${h} Z" fill="url(#hill1)"/>
+      <path d="M 0 ${h * 0.76} C ${w * 0.32} ${h * 0.68}, ${w * 0.68} ${h * 0.84}, ${w} ${h * 0.72} L ${w} ${h} L 0 ${h} Z" fill="${t.bg1}" opacity="0.82"/>`;
+  }
+
   const safeTitle = escapeXml(title.slice(0, 34));
   const safeStyle = escapeXml(style.toUpperCase());
-  const safeSub = escapeXml(cleanPrompt.length > 48 ? `${cleanPrompt.slice(0, 47)}…` : cleanPrompt);
+  const safeSub = escapeXml(cleanPrompt.length > 52 ? `${cleanPrompt.slice(0, 51)}…` : cleanPrompt);
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dims.w} ${dims.h}" width="${dims.w}" height="${dims.h}">
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
   <defs>
     <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="${t.bg1}"/>
-      <stop offset="55%" stop-color="${t.bg2}"/>
+      <stop offset="52%" stop-color="${t.bg2}"/>
       <stop offset="100%" stop-color="${t.bg3}"/>
     </linearGradient>
-    <radialGradient id="glow" cx="50%" cy="40%" r="45%">
-      <stop offset="0%" stop-color="${t.accent}" stop-opacity="0.55"/>
+    <radialGradient id="glow" cx="50%" cy="40%" r="48%">
+      <stop offset="0%" stop-color="${t.accent}" stop-opacity="0.52"/>
+      <stop offset="60%" stop-color="${t.accent2}" stop-opacity="0.16"/>
       <stop offset="100%" stop-color="${t.accent}" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="sunGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="35%" stop-color="${t.accent}"/>
+      <stop offset="100%" stop-color="${t.accent2}"/>
+    </linearGradient>
     <linearGradient id="hill1" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="${t.accent2}" stop-opacity="0.35"/>
-      <stop offset="100%" stop-color="${t.bg1}" stop-opacity="0.85"/>
+      <stop offset="0%" stop-color="${t.accent2}" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="${t.bg1}" stop-opacity="0.94"/>
     </linearGradient>
   </defs>
-  <rect width="${dims.w}" height="${dims.h}" fill="url(#bg)"/>
-  <circle cx="${cx}" cy="${cy}" r="${rMain * 1.9}" fill="url(#glow)"/>
-  ${starPts}
-  <circle cx="${cx}" cy="${cy}" r="${rMain}" fill="${t.accent}" opacity="0.22"/>
-  <circle cx="${cx}" cy="${cy}" r="${rMain * 0.72}" fill="${t.accent}" opacity="0.92"/>
-  <path d="M 0 ${dims.h * 0.68} Q ${dims.w * 0.28} ${dims.h * 0.56} ${dims.w * 0.54} ${dims.h * 0.68} T ${dims.w} ${dims.h * 0.62} L ${dims.w} ${dims.h} L 0 ${dims.h} Z" fill="url(#hill1)"/>
-  <path d="M 0 ${dims.h * 0.78} Q ${dims.w * 0.35} ${dims.h * 0.7} ${dims.w * 0.68} ${dims.h * 0.79} T ${dims.w} ${dims.h * 0.74} L ${dims.w} ${dims.h} L 0 ${dims.h} Z" fill="${t.bg1}" opacity="0.72"/>
-  <circle cx="${cx}" cy="${cy}" r="${rMain * 1.15}" fill="none" stroke="${t.accent2}" stroke-width="2" stroke-dasharray="6 10" opacity="0.6"/>
-  <rect x="${dims.w * 0.08}" y="${dims.h * 0.06}" width="112" height="28" rx="14" fill="${t.text}" fill-opacity="0.16"/>
-  <text x="${dims.w * 0.08 + 56}" y="${dims.h * 0.06 + 18}" text-anchor="middle" fill="${t.text}" font-family="system-ui, sans-serif" font-size="11" font-weight="800" letter-spacing="1.4">${safeStyle}</text>
-  <text x="${cx}" y="${cy + rMain * 0.2}" text-anchor="middle" font-size="${Math.round(rMain * 0.58)}">${t.emoji}</text>
-  <text x="${cx}" y="${dims.h * 0.87}" text-anchor="middle" fill="${t.text}" font-family="system-ui, sans-serif" font-size="${dims.w > 700 ? 30 : 26}" font-weight="800">${safeTitle}</text>
-  <text x="${cx}" y="${dims.h * 0.925}" text-anchor="middle" fill="${t.text}" opacity="0.82" font-family="system-ui, sans-serif" font-size="14">${safeSub}</text>
+  <rect width="${w}" height="${h}" fill="url(#bg)"/>
+  <circle cx="${cx}" cy="${cy}" r="${rMain * 2.2}" fill="url(#glow)"/>
+  ${sceneLayer}
+  <rect x="${w * 0.06}" y="${h * 0.05}" width="114" height="28" rx="14" fill="#000000" fill-opacity="0.34"/>
+  <text x="${w * 0.06 + 57}" y="${h * 0.05 + 18}" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif" font-size="11" font-weight="800" letter-spacing="1.4">${safeStyle}</text>
+  <rect x="${w * 0.08}" y="${h * 0.8}" width="${w * 0.84}" height="${h * 0.16}" rx="18" fill="#000000" fill-opacity="0.36"/>
+  <text x="${cx}" y="${h * 0.865}" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif" font-size="${w > 700 ? 28 : 24}" font-weight="800">${safeTitle}</text>
+  <text x="${cx}" y="${h * 0.922}" text-anchor="middle" fill="#e2e8f0" opacity="0.9" font-family="system-ui, sans-serif" font-size="13">${safeSub}</text>
 </svg>`;
 
   return {
     svg,
     title,
-    caption: `NEO Free Artwork (${style}) crafted for "${cleanPrompt}".`,
+    caption: `NEO Artwork (${style}) · "${cleanPrompt}"`,
   };
 }
 
@@ -1952,7 +2032,9 @@ export function generateFreeVideoStoryboard(prompt: string, style = 'cinematic')
             ['#0c4a6e', '#2563eb', '#99f6e4'],
           ];
 
-  const motifs: FreeVideoScene['visualMotif'][] = ['orbs', 'waves', 'stars', 'rays'];
+  const motifs: FreeVideoScene['visualMotif'][] = /neon|cyber|future|tech/.test(low)
+    ? ['grid', 'stars', 'rays', 'orbs']
+    : ['stars', 'waves', 'orbs', 'rays'];
   const stamp = Date.now();
   return {
     title: shortTitle,
@@ -1961,50 +2043,50 @@ export function generateFreeVideoStoryboard(prompt: string, style = 'cinematic')
       {
         id: `nv_${stamp}_0`,
         title: shortTitle,
-        caption: `Opening scene: diving straight into ${clean}`,
-        narration: `Hey! Let's take a quick visual journey through ${clean}.`,
+        caption: `Stepping into ${clean}`,
+        narration: `Let's jump right into ${clean}.`,
         emoji: '✨',
         visualMotif: motifs[0],
         bgStart: palettes[0][0],
         bgEnd: palettes[0][1],
         accent: palettes[0][2],
-        durationSec: 3,
+        durationSec: 2,
       },
       {
         id: `nv_${stamp}_1`,
-        title: 'The Big Picture',
-        caption: `Every great story starts with a spark of curiosity`,
-        narration: `First, picture the mood and main idea behind ${clean}.`,
+        title: 'The Core Vision',
+        caption: `Bold mood, motion, and energy in frame`,
+        narration: `Picture the atmosphere behind ${clean}.`,
         emoji: '💡',
         visualMotif: motifs[1],
         bgStart: palettes[1][0],
         bgEnd: palettes[1][1],
         accent: palettes[1][2],
-        durationSec: 3,
+        durationSec: 2,
       },
       {
         id: `nv_${stamp}_2`,
-        title: 'Brought To Life',
-        caption: `Colors, motion, and energy coming together`,
-        narration: `Watch how the details connect to make the whole moment feel alive.`,
+        title: 'In Full Motion',
+        caption: `Every detail blends into one sleek reel`,
+        narration: `Colors and rhythm bring it straight to life.`,
         emoji: '🎬',
         visualMotif: motifs[2],
         bgStart: palettes[2][0],
         bgEnd: palettes[2][1],
         accent: palettes[2][2],
-        durationSec: 3,
+        durationSec: 2,
       },
       {
         id: `nv_${stamp}_3`,
         title: 'That’s A Wrap!',
-        caption: `Created with NEO Free Video Studio`,
-        narration: `And there you go! Download or replay your animated clip anytime.`,
+        caption: `NEO Video Studio · Ready to replay`,
+        narration: `All done! Replay or download anytime.`,
         emoji: '🚀',
         visualMotif: motifs[3],
         bgStart: palettes[3][0],
         bgEnd: palettes[3][1],
         accent: palettes[3][2],
-        durationSec: 3,
+        durationSec: 2,
       },
     ],
   };

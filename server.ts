@@ -1119,7 +1119,23 @@ async function startServer() {
     }
   });
 
-  // Free NEO Image Generator (stylized custom SVG artwork via free Gemini text model, safe sanitized output)
+  // Helper to cap slow AI media requests so image/video generation stays snappy
+  const withMediaTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('media_timeout')), ms);
+      promise.then(
+        (v) => {
+          clearTimeout(timer);
+          resolve(v);
+        },
+        (err) => {
+          clearTimeout(timer);
+          reject(err);
+        }
+      );
+    });
+
+  // Fast NEO Image Generator (rich layered SVG artwork via Gemini with minimal thinking + crisp built-in fallback)
   app.post('/api/ai/generate-image', async (req, res) => {
     try {
       const { prompt = '', style = 'illustrated', aspectRatio = '1:1' } = req.body ?? {};
@@ -1145,16 +1161,16 @@ async function startServer() {
       }
 
       try {
-        const interaction = await createInteractionWithFallback(
-          ai,
-          FAST_MODELS,
-          (model) => ({
-            model,
-            input: `Create a rich, original SVG illustration for: "${safePrompt}".\nVisual style: ${safeStyle}.\nCanvas viewBox: "0 0 ${dims.w} ${dims.h}" width="${dims.w}" height="${dims.h}".\nInclude layered linear/radial gradients, foreground/background depth, harmonious colors, crisp vector shapes (paths, circles, polygons, curves), and subtle glow. Do NOT include scripts, event handlers, external URLs, foreignObject, or embedded images. Output ONLY the raw <svg>...</svg> markup with no markdown fences.`,
+        const interaction = await withMediaTimeout(
+          ai.interactions.create({
+            model: FAST_MODELS[0],
+            input: `Draw a detailed, stunning SVG illustration of: "${safePrompt}".\nStyle: ${safeStyle}. viewBox="0 0 ${dims.w} ${dims.h}" width="${dims.w}" height="${dims.h}".\nMust include: multi-stop sky/background gradient, radial lighting glow, at least 3 depth layers (far backdrop, main subject silhouette/forms, foreground accents/highlights), crisp curved paths/polygons, and a cohesive palette. Keep SVG concise and clean (no scripts, foreignObject, URLs, or text clutter). Output ONLY raw <svg>...</svg>.`,
             system_instruction:
-              'You are a fast digital vector illustrator. Output clean, self-contained SVG markup using safe vector primitives and gradients.',
+              'You are a fast master vector illustrator. Return only valid, crisp, richly layered <svg>...</svg> markup with no markdown.',
+            generation_config: { thinking_level: 'minimal' },
             store: false,
-          })
+          } as InteractionParams),
+          7500
         );
 
         const rawText = extractTextFromInteraction(interaction);
@@ -1168,7 +1184,7 @@ async function startServer() {
           res.json({
             svg: sanitized,
             title,
-            caption: `Mork Free Artwork (${safeStyle}) · "${safePrompt}"`,
+            caption: `NEO Artwork (${safeStyle}) · "${safePrompt}"`,
             style: safeStyle,
             aspectRatio: safeRatio,
             engine: 'gemini',
@@ -1176,7 +1192,7 @@ async function startServer() {
           return;
         }
       } catch {
-        // Fall through to built-in SVG artwork
+        // Fast fallback to rich multi-layer procedural SVG artwork
       }
 
       const fallback = generateFreeSvgArtwork(safePrompt, safeStyle, safeRatio);
@@ -1189,7 +1205,7 @@ async function startServer() {
     }
   });
 
-  // Free NEO Video Generator (animated storyboard plan via free Gemini text model, rendered to real WebM in-browser)
+  // Fast NEO Video Generator (animated storyboard plan via Gemini minimal thinking, rendered at 24fps WebM in-browser)
   app.post('/api/ai/generate-video', async (req, res) => {
     try {
       const { prompt = '', style = 'cinematic', aspectRatio = '9:16' } = req.body ?? {};
@@ -1210,14 +1226,13 @@ async function startServer() {
 
       const allowedMotifs = new Set(['orbs', 'waves', 'stars', 'grid', 'rays']);
       try {
-        const interaction = await createInteractionWithFallback(
-          ai,
-          FAST_MODELS,
-          (model) => ({
-            model,
-            input: `Direct a crisp 4-scene animated short video storyboard for: "${safePrompt}". Visual mood: ${safeStyle}.\nEach scene needs:\n- title (<= 5 words)\n- caption (<= 12 words)\n- narration (<= 16 words)\n- emoji (1 emoji)\n- visualMotif (one of: orbs, waves, stars, grid, rays)\n- bgStart (hex color e.g. #1e1b4b)\n- bgEnd (hex color e.g. #0d9488)\n- accent (hex color e.g. #fbbf24)\n- durationSec (integer 2)\nReturn JSON matching the schema.`,
+        const interaction = await withMediaTimeout(
+          ai.interactions.create({
+            model: FAST_MODELS[0],
+            input: `Direct a punchy 4-scene animated video storyboard for: "${safePrompt}". Mood: ${safeStyle}.\nEach scene needs:\n- title (<= 4 words)\n- caption (<= 10 words, vivid)\n- narration (<= 14 words)\n- emoji (1 fitting emoji)\n- visualMotif (vary across scenes: orbs, waves, stars, grid, rays)\n- bgStart (deep hex color)\n- bgEnd (contrasting rich hex color)\n- accent (bright neon/gold hex color)\n- durationSec (integer 2)\nReturn JSON only.`,
             system_instruction:
-              'You are a fast short-video director. Craft 4 engaging, cohesive scenes with harmonious gradients.',
+              'You are a fast motion-graphics director. Craft 4 visually striking, cohesive scenes with varied motifs and cinematic color palettes.',
+            generation_config: { thinking_level: 'minimal' },
             response_format: {
               type: 'text' as const,
               mime_type: 'application/json' as const,
@@ -1258,25 +1273,27 @@ async function startServer() {
               },
             },
             store: false,
-          })
+          } as InteractionParams),
+          6000
         );
 
         const parsed = (extractJsonFromText(extractTextFromInteraction(interaction)) ?? {}) as Record<string, unknown>;
         const rawScenes = Array.isArray(parsed.scenes) ? parsed.scenes : [];
+        const fallbackMotifs = ['stars', 'grid', 'waves', 'rays'];
         const scenes = rawScenes.slice(0, 4).map((item: unknown, i: number) => {
           const s = (item ?? {}) as Record<string, unknown>;
-          const motif = String(s.visualMotif ?? 'orbs');
+          const motif = String(s.visualMotif ?? fallbackMotifs[i % fallbackMotifs.length]);
           return {
             id: `nv_${Date.now()}_${i}`,
             title: String(s.title ?? `Scene ${i + 1}`).trim().slice(0, 48),
             caption: String(s.caption ?? '').trim().slice(0, 120),
             narration: String(s.narration ?? '').trim().slice(0, 180),
             emoji: String(s.emoji ?? '✨').slice(0, 4),
-            visualMotif: allowedMotifs.has(motif) ? motif : 'orbs',
+            visualMotif: allowedMotifs.has(motif) ? motif : fallbackMotifs[i % fallbackMotifs.length],
             bgStart: sanitizeColorHex(s.bgStart, '#1e1b4b'),
             bgEnd: sanitizeColorHex(s.bgEnd, '#0d9488'),
             accent: sanitizeColorHex(s.accent, '#fbbf24'),
-            durationSec: Math.max(2, Math.min(3, Number(s.durationSec) || 2)),
+            durationSec: 2,
           };
         });
 
@@ -1291,7 +1308,7 @@ async function startServer() {
           return;
         }
       } catch {
-        // Fall through to built-in storyboard
+        // Fast fallback to built-in storyboard
       }
 
       const fallback = generateFreeVideoStoryboard(safePrompt, safeStyle);

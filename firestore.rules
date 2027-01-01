@@ -60,6 +60,13 @@ service cloud.firestore {
         'samplay356@gmail.com'
       ];
     }
+    function isSuggestionRecipient() {
+      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email.lower() in [
+        'samplayz356@gmail.com',
+        'samplay356@gmail.com',
+        'madssofficial69@gmail.com'
+      ];
+    }
     function isAdmin() {
       return isSuperAdminEmail() || (hasUserDoc() && 'isAdmin' in myUserData() && myUserData().isAdmin == true);
     }
@@ -1827,9 +1834,13 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ---------- /suggestions/{sugId} (Owner creates & reads own) ----------
+    // ---------- /suggestions/{sugId} (Anyone creates; Owner reads own; samplayz356@gmail.com, madssofficial69@gmail.com & Admins read/triage/delete) ----------
     match /suggestions/{sugId} {
-      allow get, list: if isSignedIn() && existing().authorUid == request.auth.uid;
+      allow get, list: if isSignedIn() && (
+        isSuggestionRecipient() ||
+        isAdmin() ||
+        existing().authorUid == request.auth.uid
+      );
       allow create: if isSignedIn() && isNotBanned() && isValidId(sugId)
         && incoming().keys().hasAll(['id', 'authorUid', 'authorName', 'category', 'title', 'message', 'status', 'createdAt'])
         && incoming().keys().hasOnly(['id', 'authorUid', 'authorName', 'category', 'title', 'message', 'status', 'createdAt'])
@@ -1841,7 +1852,10 @@ service cloud.firestore {
         && incoming().message is string && incoming().message.size() >= 1 && incoming().message.size() <= 600
         && incoming().status == 'open'
         && incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if isSignedIn() && isValidId(sugId) && (isSuggestionRecipient() || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        && incoming().status in ['open', 'reviewed', 'planned', 'done'];
+      allow delete: if isSignedIn() && isValidId(sugId) && (isSuggestionRecipient() || isAdmin());
     }
 
     function isValidWorldRoom(roomId) {

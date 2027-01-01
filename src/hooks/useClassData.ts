@@ -395,10 +395,18 @@ export function useClassData() {
       const now = serverTimestamp();
       const msgId = generateId('msg');
 
+      const strictE2ee = (() => {
+        try {
+          return window.localStorage.getItem('madss_strict_device_e2ee_v1') === 'true';
+        } catch {
+          return false;
+        }
+      })();
       const aad = `${activeChatId}|${profile.uid}`;
-      const enc = targetMember?.e2eePublicKey
-        ? await encryptDmMessage(profile.uid, targetMember.e2eePublicKey, cleaned, aad)
-        : null;
+      const enc =
+        strictE2ee && targetMember?.e2eePublicKey
+          ? await encryptDmMessage(profile.uid, targetMember.e2eePublicKey, cleaned, aad)
+          : null;
       const msgTextField = enc ? '🔒 Encrypted message' : cleaned;
       const previewText = enc ? '🔒 Encrypted message' : cleaned.slice(0, 200);
       const autoDel = privateData?.autoDeleteChats;
@@ -486,13 +494,20 @@ export function useClassData() {
       const aad = `${chatId}|${profile.uid}`;
       let enc: Awaited<ReturnType<typeof encryptDmMessage>> = null;
 
-      if (targetChat?.type === 'dm') {
+      const strictE2ee = (() => {
+        try {
+          return window.localStorage.getItem('madss_strict_device_e2ee_v1') === 'true';
+        } catch {
+          return false;
+        }
+      })();
+      if (strictE2ee && targetChat?.type === 'dm') {
         const otherId = targetChat.participantIds.find((id) => id !== profile.uid);
         const otherPub = otherId ? members.find((m) => m.uid === otherId)?.e2eePublicKey : undefined;
         if (otherPub) {
           enc = await encryptDmMessage(profile.uid, otherPub, cleaned, aad);
         }
-      } else if (targetChat?.type === 'group') {
+      } else if (strictE2ee && targetChat?.type === 'group') {
         const roomKey = await unwrapGroupKey(profile.uid, chatId, targetChat.encryptedKeys?.[profile.uid] ?? null);
         if (roomKey) {
           enc = await encryptGroupMessage(profile.uid, roomKey, cleaned, aad);

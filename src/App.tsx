@@ -58,6 +58,7 @@ import { getActiveFestival } from './lib/festivals';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AvatarBadge } from './components/AvatarBadge';
 import { VerifiedBadge } from './components/DeveloperBadge';
+import { AdminNotificationsBell } from './components/AdminNotificationsBell';
 import { clearAppConfigBannerIfDirty } from './lib/moderation';
 import { SparkLabFooter } from './components/SparkLabFooter';
 import { APP_LOGO_SRC, SplashScreen } from './components/SplashScreen';
@@ -481,9 +482,6 @@ function AuthenticatedShell() {
             >
               <GraduationCap className="h-4 w-4" />
               <span>Coach Studio</span>
-              <span className={`ml-auto text-[10px] font-bold ${activeTab === 'futurelab' ? 'text-white/90' : 'text-violet-400'}`}>
-                PRO
-              </span>
             </button>
             <button
               type="button"
@@ -495,10 +493,7 @@ function AuthenticatedShell() {
               }`}
             >
               <Clapperboard className="h-4 w-4" />
-              <span>Tape</span>
-              <span className={`ml-auto text-[10px] ${activeTab === 'tape' ? 'text-white/85' : 'text-slate-400'}`}>
-                1m
-              </span>
+              <span>Short Clips</span>
             </button>
             <button
               type="button"
@@ -510,10 +505,7 @@ function AuthenticatedShell() {
               }`}
             >
               <Film className="h-4 w-4" />
-              <span>Video</span>
-              <span className={`ml-auto text-[10px] ${activeTab === 'video' ? 'text-white/85' : 'text-slate-400'}`}>
-                30m
-              </span>
+              <span>Videos</span>
             </button>
           </div>
         </nav>
@@ -533,6 +525,7 @@ function AuthenticatedShell() {
               Admin Console
             </button>
           )}
+          <AdminNotificationsBell />
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
@@ -619,41 +612,26 @@ function AuthenticatedShell() {
             </div>
             <span className="font-display text-base font-extrabold tracking-tight">MADSSAPP</span>
           </div>
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-1">
             {isAdmin && (
               <button
                 type="button"
                 onClick={() => switchTab('admin')}
                 aria-label="Open Admin Console"
-                className="min-h-[34px] px-2.5 mr-1 flex items-center gap-1 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-700 dark:text-amber-300 text-[11px] font-extrabold hover:bg-amber-500/30"
+                className="min-h-[34px] px-2.5 mr-0.5 flex items-center gap-1 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-700 dark:text-amber-300 text-[11px] font-extrabold hover:bg-amber-500/30"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
-                <span>Admin</span>
+                <span className="hidden sm:inline">Admin</span>
               </button>
             )}
+            <AdminNotificationsBell compact />
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Quick search and jump"
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-cyan-600 dark:text-cyan-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              <Search className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setTourOpen(true)}
-              aria-label="Open Mork Guide"
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-indigo-600 dark:text-teal-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              <HelpCircle className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSoundEnabled(!soundOn)}
-              aria-label={soundOn ? 'Mute sound effects' : 'Enable sound effects'}
               className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
-              {soundOn ? <Volume2 className="h-4 w-4 text-teal-600 dark:text-teal-400" /> : <VolumeX className="h-4 w-4 text-slate-400" />}
+              <Search className="h-4 w-4" />
             </button>
             <button
               type="button"

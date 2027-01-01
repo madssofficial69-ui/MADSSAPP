@@ -113,23 +113,41 @@ function drawSceneFrame(
   totalScenes: number,
   planTitle: string
 ) {
-  const grad = ctx.createLinearGradient(0, 0, w, h);
+  const accent = scene.accent || '#fbbf24';
+
+  // Animated diagonal gradient backdrop with subtle Ken-Burns drift
+  const shiftX = Math.sin(localT * Math.PI) * w * 0.08;
+  const grad = ctx.createLinearGradient(shiftX, 0, w - shiftX, h);
   grad.addColorStop(0, scene.bgStart || '#1e1b4b');
   grad.addColorStop(1, scene.bgEnd || '#0d9488');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  const accent = scene.accent || '#fbbf24';
+  // Soft pulsing nebula core glow
+  const coreY = h * 0.36;
+  const coreGrad = ctx.createRadialGradient(
+    w / 2,
+    coreY,
+    0,
+    w / 2,
+    coreY,
+    Math.max(w, h) * (0.48 + Math.sin(localT * Math.PI * 2) * 0.05)
+  );
+  coreGrad.addColorStop(0, `${accent}44`);
+  coreGrad.addColorStop(0.55, `${accent}14`);
+  coreGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = coreGrad;
+  ctx.fillRect(0, 0, w, h);
 
-  // Animated background motif
+  // Animated background motif (5 distinct cinematic layers)
   ctx.save();
   if (scene.visualMotif === 'orbs') {
-    for (let i = 0; i < 6; i++) {
-      const px = w * (0.15 + ((i * 0.17 + localT * 0.04) % 0.8));
-      const py = h * (0.2 + 0.55 * (0.5 + 0.5 * Math.sin(localT * 2.2 + i * 1.3)));
-      const rad = Math.min(w, h) * (0.08 + (i % 3) * 0.05);
+    for (let i = 0; i < 8; i++) {
+      const px = w * (0.12 + ((i * 0.14 + localT * 0.06) % 0.86));
+      const py = h * (0.18 + 0.58 * (0.5 + 0.5 * Math.sin(localT * 2.6 + i * 1.15)));
+      const rad = Math.min(w, h) * (0.07 + (i % 3) * 0.045);
       const rg = ctx.createRadialGradient(px, py, 0, px, py, rad);
-      rg.addColorStop(0, `${accent}44`);
+      rg.addColorStop(0, `${accent}66`);
       rg.addColorStop(1, `${accent}00`);
       ctx.fillStyle = rg;
       ctx.beginPath();
@@ -137,38 +155,58 @@ function drawSceneFrame(
       ctx.fill();
     }
   } else if (scene.visualMotif === 'waves') {
-    ctx.strokeStyle = `${accent}40`;
-    ctx.lineWidth = 4;
-    for (let band = 0; band < 4; band++) {
+    for (let band = 0; band < 5; band++) {
+      ctx.strokeStyle = `${accent}${band % 2 === 0 ? '55' : '33'}`;
+      ctx.lineWidth = band === 0 ? 5 : 3;
       ctx.beginPath();
-      const baseY = h * (0.28 + band * 0.16);
-      for (let x = 0; x <= w; x += 24) {
-        const y = baseY + Math.sin(x * 0.012 + localT * 3 + band) * 28;
+      const baseY = h * (0.24 + band * 0.13);
+      for (let x = 0; x <= w; x += 20) {
+        const y = baseY + Math.sin(x * 0.013 + localT * 4.2 + band * 0.9) * (24 + band * 4);
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
     }
+  } else if (scene.visualMotif === 'grid') {
+    const horizon = h * 0.54;
+    ctx.strokeStyle = `${accent}55`;
+    ctx.lineWidth = 1.6;
+    for (let i = -5; i <= 5; i++) {
+      ctx.beginPath();
+      ctx.moveTo(w / 2, horizon);
+      ctx.lineTo(w / 2 + i * (w * 0.22), h);
+      ctx.stroke();
+    }
+    const scroll = (localT * 3) % 1;
+    for (let j = 0; j < 7; j++) {
+      const f = Math.pow((j + scroll) / 7, 1.65);
+      const ly = horizon + f * (h - horizon);
+      ctx.globalAlpha = 0.18 + f * 0.58;
+      ctx.beginPath();
+      ctx.moveTo(0, ly);
+      ctx.lineTo(w, ly);
+      ctx.stroke();
+    }
   } else if (scene.visualMotif === 'rays') {
-    ctx.translate(w / 2, h * 0.36);
-    ctx.rotate(localT * 0.25);
-    ctx.fillStyle = `${accent}1a`;
-    for (let i = 0; i < 12; i++) {
-      ctx.rotate((Math.PI * 2) / 12);
+    ctx.translate(w / 2, coreY);
+    ctx.rotate(localT * 0.45);
+    ctx.fillStyle = `${accent}24`;
+    for (let i = 0; i < 14; i++) {
+      ctx.rotate((Math.PI * 2) / 14);
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(-22, -Math.max(w, h));
-      ctx.lineTo(22, -Math.max(w, h));
+      ctx.lineTo(-20, -Math.max(w, h));
+      ctx.lineTo(20, -Math.max(w, h));
       ctx.closePath();
       ctx.fill();
     }
   } else {
-    ctx.fillStyle = `${accent}aa`;
-    for (let i = 0; i < 24; i++) {
-      const sx = ((i * 173) % 100) * (w / 100);
-      const sy = (((i * 89) + localT * 45) % 100) * (h / 100);
-      const sr = 2 + (i % 4);
-      ctx.globalAlpha = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(localT * 5 + i));
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 36; i++) {
+      const sx = ((i * 173 + sceneIndex * 41) % 100) * (w / 100);
+      const sy = (((i * 89) + localT * 75) % 100) * (h / 100);
+      const sr = 1.5 + (i % 4);
+      ctx.globalAlpha = 0.22 + 0.6 * (0.5 + 0.5 * Math.sin(localT * 6 + i));
       ctx.beginPath();
       ctx.arc(sx, sy, sr, 0, Math.PI * 2);
       ctx.fill();
@@ -176,79 +214,123 @@ function drawSceneFrame(
   }
   ctx.restore();
 
-  // Soft fade/slide-in per scene
-  const fadeIn = Math.min(1, localT / 0.16);
-  const fadeOut = Math.min(1, (1 - localT) / 0.14);
+  // Subtle cinematic vignette
+  const vig = ctx.createRadialGradient(
+    w / 2,
+    h / 2,
+    Math.min(w, h) * 0.25,
+    w / 2,
+    h / 2,
+    Math.max(w, h) * 0.72
+  );
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.42)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
+
+  // Smooth cross-dissolve & subtle kinetic scale per scene
+  const fadeIn = Math.min(1, localT / 0.14);
+  const fadeOut = Math.min(1, (1 - localT) / 0.12);
   const alpha = Math.max(0, Math.min(fadeIn, fadeOut));
-  const yOffset = (1 - fadeIn) * 28;
+  const easeOut = 1 - Math.pow(1 - fadeIn, 3);
+  const yOffset = (1 - easeOut) * 26;
+  const heroZoom = 0.94 + localT * 0.1;
 
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(0, yOffset);
 
-  // Badge top-left
-  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  // Top-left studio badge
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
   ctx.beginPath();
-  ctx.roundRect(36, 36, Math.min(260, w - 72), 38, 19);
+  ctx.roundRect(28, 26, Math.min(235, w - 56), 34, 17);
   ctx.fill();
+  ctx.strokeStyle = `${accent}88`;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.fillStyle = '#ffffff';
-  ctx.font = '700 16px system-ui, -apple-system, sans-serif';
+  ctx.font = '800 13px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`MORK VIDEO · ${sceneIndex + 1}/${totalScenes}`, 54, 55);
+  ctx.fillText(`NEO STUDIO  ·  ${sceneIndex + 1}/${totalScenes}`, 44, 43);
 
-  // Center Emoji Hero Ring
-  const heroSize = Math.min(w, h) * 0.2;
+  // Center luminous hero ring + emoji
+  const heroSize = Math.min(w, h) * 0.2 * heroZoom;
   const centerX = w / 2;
-  const centerY = h * 0.36;
-  const pulse = 1 + Math.sin(localT * Math.PI * 2) * 0.04;
   ctx.fillStyle = `${accent}26`;
   ctx.beginPath();
-  ctx.arc(centerX, centerY, heroSize * 0.78 * pulse, 0, Math.PI * 2);
+  ctx.arc(centerX, coreY, heroSize * 0.82, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = `${accent}99`;
+  ctx.strokeStyle = `${accent}cc`;
   ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(centerX, coreY, heroSize * 0.98, localT * Math.PI * 2, localT * Math.PI * 2 + Math.PI * 1.15);
   ctx.stroke();
 
   ctx.font = `${Math.round(heroSize * 0.72)}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(scene.emoji || '✨', centerX, centerY + 4);
+  ctx.fillText(scene.emoji || '✨', centerX, coreY + 4);
 
-  // Title
+  // Glassmorphism caption card
+  const cardPad = Math.max(26, w * 0.06);
+  const cardW = w - cardPad * 2;
+  const cardTop = h * 0.56;
+  const cardH = Math.min(h * 0.34, 220);
+  ctx.fillStyle = 'rgba(9, 13, 28, 0.56)';
+  ctx.beginPath();
+  ctx.roundRect(cardPad, cardTop, cardW, cardH, 24);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Left accent bar inside caption card
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.roundRect(cardPad + 16, cardTop + 22, 5, cardH - 44, 3);
+  ctx.fill();
+
+  // Crisp title
   ctx.fillStyle = '#ffffff';
-  const titleFontSize = Math.round(Math.min(w, h) * 0.068);
+  const titleFontSize = Math.round(Math.min(w, h) * 0.064);
   ctx.font = `800 ${titleFontSize}px system-ui, -apple-system, sans-serif`;
-  const titleLines = wrapCanvasText(ctx, scene.title || planTitle, w - 88, 2);
-  let y = h * 0.58;
+  ctx.textAlign = 'left';
+  const textX = cardPad + 36;
+  const textMaxW = cardW - 56;
+  const titleLines = wrapCanvasText(ctx, scene.title || planTitle, textMaxW, 2);
+  let y = cardTop + 44;
   for (const line of titleLines) {
-    ctx.fillText(line, centerX, y);
-    y += titleFontSize * 1.18;
+    ctx.fillText(line, textX, y);
+    y += titleFontSize * 1.16;
   }
 
-  // Caption
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  // Crisp caption
+  ctx.fillStyle = 'rgba(226,232,240,0.92)';
   const capFontSize = Math.round(Math.min(w, h) * 0.036);
   ctx.font = `500 ${capFontSize}px system-ui, -apple-system, sans-serif`;
-  const capLines = wrapCanvasText(ctx, scene.caption || '', w - 104, 3);
-  y += 14;
+  const capLines = wrapCanvasText(ctx, scene.caption || '', textMaxW, 3);
+  y += 8;
   for (const line of capLines) {
-    ctx.fillText(line, centerX, y);
-    y += capFontSize * 1.35;
+    ctx.fillText(line, textX, y);
+    y += capFontSize * 1.3;
   }
   ctx.restore();
 
   // Bottom progress bar
-  const pad = 36;
-  const barY = h - 38;
+  const pad = 28;
+  const barY = h - 26;
   const barW = w - pad * 2;
   ctx.fillStyle = 'rgba(255,255,255,0.22)';
   ctx.beginPath();
-  ctx.roundRect(pad, barY, barW, 8, 4);
+  ctx.roundRect(pad, barY, barW, 6, 3);
   ctx.fill();
   ctx.fillStyle = accent;
   ctx.beginPath();
-  ctx.roundRect(pad, barY, Math.max(8, barW * globalT), 8, 4);
+  ctx.roundRect(pad, barY, Math.max(8, barW * globalT), 6, 3);
   ctx.fill();
 }
 
@@ -273,11 +355,12 @@ export async function renderStoryboardToWebm(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable.');
 
-  const sceneDurations = plan.scenes.map((s) => Math.max(1.5, Math.min(2.5, s.durationSec || 2)));
+  // Snappy 1.6s per scene (~6.4s total reel) so video encodes fast and feels punchy
+  const sceneDurations = plan.scenes.map((s) => Math.max(1.4, Math.min(2.0, s.durationSec ? Math.min(1.6, s.durationSec) : 1.6)));
   const totalSec = sceneDurations.reduce((acc, d) => acc + d, 0);
-  const fps = 18;
+  const fps = 24;
   const stream = canvas.captureStream(fps);
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1_100_000 });
+  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 2_400_000 });
   const chunks: BlobPart[] = [];
 
   recorder.ondataavailable = (e) => {
@@ -289,7 +372,7 @@ export async function renderStoryboardToWebm(
     recorder.onerror = () => reject(new Error('Failed to render video clip.'));
   });
 
-  recorder.start(100);
+  recorder.start(80);
 
   const startMs = performance.now();
   const totalMs = totalSec * 1000;

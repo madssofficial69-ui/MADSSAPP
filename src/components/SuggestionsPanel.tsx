@@ -120,7 +120,7 @@ export function SuggestionsPanel() {
       playCorrect();
       setTitle('');
       setMessage('');
-      setNotice({ ok: true, text: 'Thanks! Your suggestion has been sent for review.' });
+      setNotice({ ok: true, text: 'Sent straight to the app admins’ notifications! Thanks for sharing.' });
     } catch {
       setNotice({ ok: false, text: 'Could not send suggestion right now. Please try again.' });
     } finally {
@@ -129,18 +129,21 @@ export function SuggestionsPanel() {
   };
 
   return (
-    <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-4">
+    <section
+      id="suggestions-box"
+      className="rounded-3xl bg-white dark:bg-slate-900 border border-cyan-300/60 dark:border-cyan-500/30 p-5 space-y-4 shadow-xs scroll-mt-20"
+    >
       <div className="flex items-center gap-2.5">
         <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-cyan-500 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
           <MessageSquarePlus className="h-5 w-5" />
         </div>
         <div>
           <h2 className="font-display text-base font-bold flex items-center gap-1.5">
-            Suggestions &amp; Ideas
+            Suggestion Box
             <Sparkles className="h-3.5 w-3.5 text-cyan-500" />
           </h2>
           <p className="text-xs text-slate-500">
-            Suggest new 3D games, themes, Science LAB experiments, or bug fixes
+            Suggest any feature, game, experiment, or fix — delivered straight to the app admins’ notification bell
           </p>
         </div>
       </div>

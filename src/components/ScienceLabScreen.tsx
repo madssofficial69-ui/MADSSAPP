@@ -28,13 +28,29 @@ type GradeBand = 'g1_3' | 'g4_5' | 'g6_8' | 'g9_10' | 'g11_12';
 
 const GRADE_STORAGE_KEY = 'madss_lab_grade_band';
 
-const GRADE_OPTIONS: Array<{ id: GradeBand; label: string; short: string; focus: string }> = [
-  { id: 'g1_3', label: 'Grades 1–3', short: 'G1–3', focus: 'Fun visuals & simple "what happens"' },
-  { id: 'g4_5', label: 'Grades 4–5', short: 'G4–5', focus: 'Cause, effect & everyday examples' },
-  { id: 'g6_8', label: 'Grades 6–8', short: 'G6–8', focus: 'Core concepts, pH & balanced clues' },
-  { id: 'g9_10', label: 'Grades 9–10', short: 'G9–10', focus: 'Equations, laws & limiting factors' },
-  { id: 'g11_12', label: 'Grades 11–12', short: 'G11–12', focus: 'Deep mechanisms & formulas' },
+const GRADE_OPTIONS: Array<{ id: GradeBand; label: string; short: string; focus: string; kitName: string }> = [
+  { id: 'g1_3', label: 'Grades 1–3', short: 'G1–3', focus: 'Fun visuals & simple discoveries', kitName: 'Kitchen Magic Kit' },
+  { id: 'g4_5', label: 'Grades 4–5', short: 'G4–5', focus: 'Cause, effect & everyday science', kitName: 'Everyday Discovery Kit' },
+  { id: 'g6_8', label: 'Grades 6–8', short: 'G6–8', focus: 'Core laws, pH & balanced clues', kitName: 'Middle Lab Kit' },
+  { id: 'g9_10', label: 'Grades 9–10', short: 'G9–10', focus: 'Equations, ΔT & limiting factors', kitName: 'High School Reagent Kit' },
+  { id: 'g11_12', label: 'Grades 11–12', short: 'G11–12', focus: 'Full mechanisms & formulas', kitName: 'Senior Synthesis Kit' },
 ];
+
+const GRADE_SUBSTANCE_IDS: Record<GradeBand, string[]> = {
+  g1_3: ['water', 'vinegar', 'soda', 'lemon', 'soap', 'oil'],
+  g4_5: ['water', 'vinegar', 'soda', 'lemon', 'soap', 'oil', 'nacl', 'fe'],
+  g6_8: ['water', 'vinegar', 'soda', 'lemon', 'soap', 'oil', 'nacl', 'fe', 'hcl', 'naoh', 'mg', 'cuso4'],
+  g9_10: ['water', 'vinegar', 'soda', 'lemon', 'soap', 'oil', 'nacl', 'fe', 'hcl', 'naoh', 'mg', 'cuso4', 'agno3'],
+  g11_12: ['water', 'vinegar', 'soda', 'lemon', 'soap', 'oil', 'nacl', 'fe', 'hcl', 'naoh', 'mg', 'cuso4', 'agno3', 'na'],
+};
+
+const GRADE_ELEMENT_LIMIT: Record<GradeBand, number> = {
+  g1_3: 6,
+  g4_5: 10,
+  g6_8: 14,
+  g9_10: 17,
+  g11_12: 20,
+};
 
 function gradeValue<T>(
   grade: GradeBand,
@@ -639,10 +655,150 @@ const COMPLEMENT: Record<string, string> = { A: 'T', T: 'A', G: 'C', C: 'G' };
 const TO_MRNA: Record<string, string> = { A: 'U', T: 'A', G: 'C', C: 'G' };
 
 // =========================================================================
+// GRADE-SPECIFIC EXPERIMENT LIBRARIES (UNIQUE FOR EVERY GRADE BAND)
+// =========================================================================
+interface PhysExperimentPreset {
+  title: string;
+  emoji: string;
+  goal: string;
+  tool: 'projectile' | 'pendulum' | 'circuit' | 'wave';
+  angle?: number;
+  speed?: number;
+  planetIdx?: number;
+  pendLen?: number;
+  pendAngle?: number;
+  voltage?: number;
+  resistance?: number;
+  freq?: number;
+  amp?: number;
+}
+
+const PHYS_GRADE_EXPERIMENTS: Record<GradeBand, PhysExperimentPreset[]> = {
+  g1_3: [
+    { title: 'Bouncy Moon Toss', emoji: '🌕', goal: 'Watch a ball float super far on the Moon!', tool: 'projectile', angle: 50, speed: 22, planetIdx: 1 },
+    { title: 'Playground Swing', emoji: '🛝', goal: 'A short swing goes back and forth fast!', tool: 'pendulum', pendLen: 0.7, pendAngle: 35, planetIdx: 0 },
+    { title: 'Bright Flashlight', emoji: '🔦', goal: 'Turn the battery up to glow bright!', tool: 'circuit', voltage: 12, resistance: 4 },
+    { title: 'Big Loud Drum', emoji: '🥁', goal: 'Tall slow waves make a deep boom!', tool: 'wave', freq: 1.1, amp: 64 },
+  ],
+  g4_5: [
+    { title: 'Earth vs Moon Shot', emoji: '🚀', goal: 'Compare how far Earth pulls vs Moon.', tool: 'projectile', angle: 40, speed: 26, planetIdx: 0 },
+    { title: 'Slow Tall Pendulum', emoji: '⏱️', goal: 'Notice height turns into speed at the bottom.', tool: 'pendulum', pendLen: 1.9, pendAngle: 45, planetIdx: 0 },
+    { title: 'Dim vs Safe Bulb', emoji: '💡', goal: 'See how resistance slows electric flow.', tool: 'circuit', voltage: 9, resistance: 9 },
+    { title: 'High Whistle Pitch', emoji: '🐦', goal: 'More waves per second = higher sound!', tool: 'wave', freq: 3.4, amp: 30 },
+  ],
+  g6_8: [
+    { title: 'Optimal 45° Range', emoji: '🎯', goal: 'Why 45° maximizes horizontal travel.', tool: 'projectile', angle: 45, speed: 30, planetIdx: 0 },
+    { title: 'Gravity on Mars', emoji: '🔴', goal: 'Measure swing period under 3.72 m/s².', tool: 'pendulum', pendLen: 1.5, pendAngle: 40, planetIdx: 2 },
+    { title: 'Ohm’s Law Test', emoji: '⚡', goal: 'Verify I = V / R at 12V and 6Ω.', tool: 'circuit', voltage: 12, resistance: 6 },
+    { title: 'Harmonic Pairs', emoji: '🎵', goal: 'Compare 2 Hz fundamental with 4 Hz overtone.', tool: 'wave', freq: 2.0, amp: 40 },
+  ],
+  g9_10: [
+    { title: 'Vector Split (60°)', emoji: '📐', goal: 'Compare vy apex height vs vx range.', tool: 'projectile', angle: 60, speed: 34, planetIdx: 0 },
+    { title: 'Angle Independence', emoji: '⚖️', goal: 'Check T = 2π√(L/g) stays nearly constant.', tool: 'pendulum', pendLen: 1.8, pendAngle: 20, planetIdx: 0 },
+    { title: 'Power Overload Check', emoji: '🔥', goal: 'Push past 4A and watch Joule heating!', tool: 'circuit', voltage: 18, resistance: 4 },
+    { title: 'Period & Frequency', emoji: '📈', goal: 'Compute T = 1/f at 4.2 Hz.', tool: 'wave', freq: 4.2, amp: 46 },
+  ],
+  g11_12: [
+    { title: 'Jupiter Ballistics', emoji: '🪐', goal: 'High-g trajectory under 24.79 m/s².', tool: 'projectile', angle: 42, speed: 44, planetIdx: 3 },
+    { title: 'SHM Large Amplitude', emoji: '🌀', goal: 'Observe ω = √(g/L) on a low-g Moon rig.', tool: 'pendulum', pendLen: 2.3, pendAngle: 70, planetIdx: 1 },
+    { title: 'Maximum Load P=V²/R', emoji: '🔌', goal: 'Analyze Kirchhoff drop & peak watts.', tool: 'circuit', voltage: 24, resistance: 5 },
+    { title: 'Acoustic Intensity', emoji: '📡', goal: 'Energy scales with A²·ω² at 5.5 Hz.', tool: 'wave', freq: 5.5, amp: 68 },
+  ],
+};
+
+interface ChemExperimentPreset {
+  title: string;
+  emoji: string;
+  aId: string;
+  bId: string;
+  goal: string;
+}
+
+const CHEM_GRADE_EXPERIMENTS: Record<GradeBand, ChemExperimentPreset[]> = {
+  g1_3: [
+    { title: 'Volcano Fizz', emoji: '🌋', aId: 'vinegar', bId: 'soda', goal: 'Watch giant bubbly foam rise!' },
+    { title: 'Floating Oil Magic', emoji: '🛢️', aId: 'oil', bId: 'water', goal: 'See two liquids stack without mixing.' },
+    { title: 'Giant Bubble Soap', emoji: '🫧', aId: 'soap', bId: 'water', goal: 'Make soft soapy bubbles.' },
+    { title: 'Sour Lemonade Mix', emoji: '🍋', aId: 'lemon', bId: 'water', goal: 'Blend tart lemon juice into water.' },
+  ],
+  g4_5: [
+    { title: 'How Soap Traps Grease', emoji: '🧼', aId: 'oil', bId: 'soap', goal: 'Soap traps grease so water washes it away.' },
+    { title: 'Vanishing Salt Crystals', emoji: '🧂', aId: 'nacl', bId: 'water', goal: 'Crystals vanish evenly into water.' },
+    { title: 'Tangy Citrus Pop', emoji: '🍋', aId: 'lemon', bId: 'soda', goal: 'Watch temperature drop & bubbles fizz.' },
+    { title: 'Wet Iron Check', emoji: '🧲', aId: 'fe', bId: 'water', goal: 'Watch metal iron filings inside water.' },
+  ],
+  g6_8: [
+    { title: 'Acid + Base Balance', emoji: '⚖️', aId: 'hcl', bId: 'naoh', goal: 'Strong acid + base hits pH 7.0!' },
+    { title: 'Hydrogen Pop Test', emoji: '💨', aId: 'hcl', bId: 'mg', goal: 'Active metal + acid releases H₂ bubbles.' },
+    { title: 'Orange Copper Coating', emoji: '💎', aId: 'cuso4', bId: 'fe', goal: 'Iron replaces blue copper ions.' },
+    { title: 'Fast Foam Volcano', emoji: '⚗️', aId: 'hcl', bId: 'soda', goal: 'Compare HCl speed vs weak vinegar.' },
+  ],
+  g9_10: [
+    { title: 'White Silver Precipitate', emoji: '❄️', aId: 'agno3', bId: 'nacl', goal: 'Two clear liquids drop solid AgCl.' },
+    { title: 'Deep Blue Gel Drop', emoji: '🧪', aId: 'cuso4', bId: 'naoh', goal: 'Double-displacement forms Cu(OH)₂.' },
+    { title: 'Clear Silver Electrolyte', emoji: '✨', aId: 'agno3', bId: 'water', goal: 'Hydrate Ag⁺ and NO₃⁻ ions in water.' },
+    { title: 'Acid + Iron Bubbles', emoji: '🧲', aId: 'fe', bId: 'hcl', goal: 'Track exothermic heat & H₂ evolution.' },
+  ],
+  g11_12: [
+    { title: 'Alkali Metal Explosion', emoji: '⚡', aId: 'na', bId: 'water', goal: 'Analyze violent +34°C H₂ ignition.' },
+    { title: 'Extreme Acid–Alkali Flash', emoji: '💥', aId: 'hcl', bId: 'na', goal: 'Evaluate peak ΔH & redox spontaneity.' },
+    { title: 'Carboxylate Protonation', emoji: '🧴', aId: 'hcl', bId: 'soap', goal: 'Acid precipitates insoluble fatty acid.' },
+    { title: 'Passivating Steam Kinetics', emoji: '🔥', aId: 'mg', bId: 'water', goal: 'Mg(OH)₂ layer slows cold reaction.' },
+  ],
+};
+
+interface BioExperimentPreset {
+  title: string;
+  emoji: string;
+  goal: string;
+  tool: 'cell' | 'heart' | 'photo' | 'dna';
+  cellKind?: CellKind;
+  activity?: number;
+  sunlight?: number;
+  co2?: number;
+  water?: number;
+  dnaInput?: string;
+}
+
+const BIO_GRADE_EXPERIMENTS: Record<GradeBand, BioExperimentPreset[]> = {
+  g1_3: [
+    { title: 'Green Leaf Cell', emoji: '🌿', goal: 'Find the green solar panels inside plants!', tool: 'cell', cellKind: 'plant' },
+    { title: 'Sleep vs Sprint', emoji: '💓', goal: 'Feel how fast a running heart beats!', tool: 'heart', activity: 3 },
+    { title: 'Sunny Bubble Leaf', emoji: '☀️', goal: 'Give a leaf lots of sun to make bubbles!', tool: 'photo', sunlight: 95, co2: 80, water: 85 },
+    { title: 'Secret DNA Letters', emoji: '🧬', goal: 'Play with matching A-T and G-C letters.', tool: 'dna', dnaInput: 'ATGCCG' },
+  ],
+  g4_5: [
+    { title: 'Animal Cell Parts', emoji: '🐾', goal: 'Compare animal cells with plant cells.', tool: 'cell', cellKind: 'animal' },
+    { title: 'Walking Heartbeat', emoji: '🚶', goal: 'See breathing & pulse rise when walking.', tool: 'heart', activity: 1 },
+    { title: 'Shade vs Sunshine', emoji: '🌥️', goal: 'Watch O₂ drop when sunlight is low.', tool: 'photo', sunlight: 20, co2: 80, water: 80 },
+    { title: 'Pair-Match Code', emoji: '🔤', goal: 'Build a 9-letter matching DNA strand.', tool: 'dna', dnaInput: 'ATCGATCGA' },
+  ],
+  g6_8: [
+    { title: 'Bacteria Cell', emoji: '🦠', goal: 'Spot DNA floating without a nucleus.', tool: 'cell', cellKind: 'bacteria' },
+    { title: 'Jogging Demand', emoji: '🏃', goal: 'Track glucose & O₂ needs at 128 BPM.', tool: 'heart', activity: 2 },
+    { title: 'CO₂ Limiter Lab', emoji: '🌬️', goal: 'Find why low CO₂ caps photosynthesis.', tool: 'photo', sunlight: 90, co2: 25, water: 85 },
+    { title: 'DNA → mRNA Copy', emoji: '📋', goal: 'Watch T turn into U during transcription.', tool: 'dna', dnaInput: 'TACGGCCAT' },
+  ],
+  g9_10: [
+    { title: 'Mitochondria ATP', emoji: '⚡', goal: 'Inspect energy & Golgi sorting in cells.', tool: 'cell', cellKind: 'animal' },
+    { title: 'Sprint ECG Trace', emoji: '📈', goal: 'Observe SA node pacing at 172 BPM.', tool: 'heart', activity: 3 },
+    { title: 'Drought Stomata', emoji: '💧', goal: 'Check water stress halting O₂ release.', tool: 'photo', sunlight: 85, co2: 75, water: 18 },
+    { title: 'Codon Triplets', emoji: '🔬', goal: 'Read 3-base mRNA codons into proteins.', tool: 'dna', dnaInput: 'TACAAAGGCATT' },
+  ],
+  g11_12: [
+    { title: 'Plasmid Genetics', emoji: '🧫', goal: 'Explore prokaryotic extrachromosomal DNA.', tool: 'cell', cellKind: 'bacteria' },
+    { title: 'Resting QRS Period', emoji: '🩺', goal: 'Analyze cardiac output & period at rest.', tool: 'heart', activity: 0 },
+    { title: 'Blackman’s Law', emoji: '📊', goal: 'Multi-factor limiting rate equilibrium.', tool: 'photo', sunlight: 55, co2: 45, water: 70 },
+    { title: 'Full Translation', emoji: '🧬', goal: 'Start (AUG) to Stop (UAA) polypeptide.', tool: 'dna', dnaInput: 'TACAAACGCCCGGGTATT' },
+  ],
+};
+
+// =========================================================================
 // PHYSICS BENCH (Projectile, Pendulum, Ohm's Law Circuit, Wave Scope)
 // =========================================================================
 function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: string) => void }) {
   const [tool, setTool] = useState<'projectile' | 'pendulum' | 'circuit' | 'wave'>('projectile');
+  const [activeExpTitle, setActiveExpTitle] = useState<string>('');
 
   // Projectile
   const [angle, setAngle] = useState(45);
@@ -664,6 +820,27 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
   const [freq, setFreq] = useState(2.2);
   const [amp, setAmp] = useState(34);
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const applyPhysPreset = (p: PhysExperimentPreset) => {
+    setTool(p.tool);
+    setActiveExpTitle(p.title);
+    if (p.angle !== undefined) setAngle(p.angle);
+    if (p.speed !== undefined) setSpeed(p.speed);
+    if (p.planetIdx !== undefined) setPlanetIdx(p.planetIdx);
+    if (p.pendLen !== undefined) setPendLen(p.pendLen);
+    if (p.pendAngle !== undefined) setPendAngle(p.pendAngle);
+    if (p.voltage !== undefined) setVoltage(p.voltage);
+    if (p.resistance !== undefined) setResistance(p.resistance);
+    if (p.freq !== undefined) setFreq(p.freq);
+    if (p.amp !== undefined) setAmp(p.amp);
+    if (p.tool === 'projectile') setLaunchCount((c) => c + 1);
+  };
+
+  useEffect(() => {
+    const first = PHYS_GRADE_EXPERIMENTS[grade][0];
+    if (first) applyPhysPreset(first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [grade]);
 
   const planet = GRAVITY_PRESETS[planetIdx];
   const rad = (angle * Math.PI) / 180;
@@ -921,8 +1098,47 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
     return () => cancelAnimationFrame(rafId);
   }, [tool, freq, amp]);
 
+  const gradeExps = PHYS_GRADE_EXPERIMENTS[grade];
+
   return (
     <div className="space-y-4">
+      {/* Grade-matched Physics Experiments */}
+      <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-blue-700 dark:text-cyan-300">
+            {GRADE_OPTIONS.find((g) => g.id === grade)?.label} Physics Experiments
+          </p>
+          <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+            Tap any card to load
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          {gradeExps.map((exp) => {
+            const active = activeExpTitle === exp.title;
+            return (
+              <button
+                key={`${grade}-${exp.title}`}
+                type="button"
+                onClick={() => { playCorrect(); applyPhysPreset(exp); }}
+                className={`rounded-xl p-2.5 text-left border transition-all ${
+                  active
+                    ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-400'
+                }`}
+              >
+                <p className="text-xs font-extrabold flex items-center gap-1.5">
+                  <span>{exp.emoji}</span>
+                  <span className="truncate">{exp.title}</span>
+                </p>
+                <p className={`text-[10px] mt-0.5 leading-snug ${active ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                  {exp.goal}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex flex-wrap rounded-xl bg-slate-100 dark:bg-slate-800 p-1 gap-1">
           {[
@@ -1216,7 +1432,31 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
   const [mixSeed, setMixSeed] = useState(1);
   const [reactionStarted, setReactionStarted] = useState(false);
   const [selectedEl, setSelectedEl] = useState<ElementInfo>(ELEMENTS[3]); // Carbon
+  const [activeExpTitle, setActiveExpTitle] = useState<string>('');
   const beakerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const allowedSubstances = useMemo(() => {
+    const allowed = new Set(GRADE_SUBSTANCE_IDS[grade]);
+    return SUBSTANCES.filter((s) => allowed.has(s.id));
+  }, [grade]);
+
+  const gradeElements = useMemo(() => ELEMENTS.slice(0, GRADE_ELEMENT_LIMIT[grade]), [grade]);
+
+  useEffect(() => {
+    const first = CHEM_GRADE_EXPERIMENTS[grade][0];
+    if (first) {
+      const fA = allowedSubstances.find((x) => x.id === first.aId) ?? allowedSubstances[0];
+      const fB = allowedSubstances.find((x) => x.id === first.bId) ?? allowedSubstances[1] ?? allowedSubstances[0];
+      if (fA && fB) {
+        setSubA(fA);
+        setSubB(fB);
+        setActiveExpTitle(first.title);
+        setReactionStarted(false);
+      }
+    }
+    setSelectedEl((prev) => (gradeElements.some((el) => el.z === prev.z) ? prev : gradeElements[0]));
+    setTool('sandbox');
+  }, [grade, allowedSubstances, gradeElements]);
 
   const outcome = useMemo(() => mixSubstances(subA, subB), [subA, subB]);
   const liveTemp = 22 + (reactionStarted ? outcome.tempDelta : 0);
@@ -1376,8 +1616,58 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
     return () => cancelAnimationFrame(rafId);
   }, [tool, outcome, liveTemp, mixSeed]);
 
+  const chemExps = CHEM_GRADE_EXPERIMENTS[grade];
+
   return (
     <div className="space-y-4">
+      {/* Grade-matched Chemistry Experiments */}
+      <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/25 p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+            Step 1 · {GRADE_OPTIONS.find((g) => g.id === grade)?.kitName} ({allowedSubstances.length} items · {gradeElements.length} atoms)
+          </p>
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            4 unique experiments for {GRADE_OPTIONS.find((g) => g.id === grade)?.label}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          {chemExps.map((exp) => {
+            const active = activeExpTitle === exp.title;
+            return (
+              <button
+                key={`${grade}-${exp.title}`}
+                type="button"
+                onClick={() => {
+                  const fA = SUBSTANCES.find((x) => x.id === exp.aId);
+                  const fB = SUBSTANCES.find((x) => x.id === exp.bId);
+                  if (!fA || !fB) return;
+                  setTool('sandbox');
+                  setSubA(fA);
+                  setSubB(fB);
+                  setActiveExpTitle(exp.title);
+                  setReactionStarted(true);
+                  setMixSeed((n) => n + 1);
+                  playCorrect();
+                }}
+                className={`rounded-xl p-2.5 text-left border transition-all ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-emerald-400'
+                }`}
+              >
+                <p className="text-xs font-extrabold flex items-center gap-1.5">
+                  <span>{exp.emoji}</span>
+                  <span className="truncate">{exp.title}</span>
+                </p>
+                <p className={`text-[10px] mt-0.5 leading-snug ${active ? 'text-emerald-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                  {exp.goal}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 gap-1">
           <button
@@ -1476,15 +1766,20 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
           <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-extrabold uppercase tracking-wider text-blue-600 dark:text-cyan-300">
-                Pick ANY 2 substances &amp; watch what happens
+                Step 2 · Mix from your {GRADE_OPTIONS.find((g) => g.id === grade)?.short} shelf ({allowedSubstances.length} unlocked)
               </p>
               <button
                 type="button"
                 onClick={() => {
-                  const a = SUBSTANCES[Math.floor(Math.random() * SUBSTANCES.length)];
-                  const b = SUBSTANCES[Math.floor(Math.random() * SUBSTANCES.length)];
+                  const a = allowedSubstances[Math.floor(Math.random() * allowedSubstances.length)];
+                  let b = allowedSubstances[Math.floor(Math.random() * allowedSubstances.length)];
+                  if (allowedSubstances.length > 1 && b.id === a.id) {
+                    b = allowedSubstances[(allowedSubstances.indexOf(a) + 1) % allowedSubstances.length];
+                  }
                   setSubA(a);
                   setSubB(b);
+                  setActiveExpTitle('');
+                  setReactionStarted(true);
                   setMixSeed((s) => s + 1);
                   playCorrect();
                 }}
@@ -1498,11 +1793,11 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
               <div>
                 <p className="text-[11px] font-bold text-slate-500 mb-1.5">Substance A: <span className="text-slate-900 dark:text-white">{subA.emoji} {subA.name}</span></p>
                 <div className="grid grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1">
-                  {SUBSTANCES.map((s) => (
+                  {allowedSubstances.map((s) => (
                     <button
                       key={`a-${s.id}`}
                       type="button"
-                      onClick={() => { playTap(); setSubA(s); setReactionStarted(false); }}
+                      onClick={() => { playTap(); setSubA(s); setActiveExpTitle(''); setReactionStarted(false); }}
                       className={`rounded-xl px-2.5 py-2 text-left text-[11px] font-bold border transition cursor-pointer ${
                         subA.id === s.id
                           ? 'bg-blue-600 text-white border-blue-500'
@@ -1510,7 +1805,9 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
                       }`}
                     >
                       <span className="block truncate">{s.emoji} {s.name}</span>
-                      <span className={`font-mono text-[10px] ${subA.id === s.id ? 'text-blue-100' : 'text-slate-400'}`}>{s.formula}</span>
+                      {grade !== 'g1_3' && (
+                        <span className={`font-mono text-[10px] ${subA.id === s.id ? 'text-blue-100' : 'text-slate-400'}`}>{s.formula}</span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -1519,11 +1816,11 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
               <div>
                 <p className="text-[11px] font-bold text-slate-500 mb-1.5">Substance B: <span className="text-slate-900 dark:text-white">{subB.emoji} {subB.name}</span></p>
                 <div className="grid grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1">
-                  {SUBSTANCES.map((s) => (
+                  {allowedSubstances.map((s) => (
                     <button
                       key={`b-${s.id}`}
                       type="button"
-                      onClick={() => { playTap(); setSubB(s); setReactionStarted(false); }}
+                      onClick={() => { playTap(); setSubB(s); setActiveExpTitle(''); setReactionStarted(false); }}
                       className={`rounded-xl px-2.5 py-2 text-left text-[11px] font-bold border transition cursor-pointer ${
                         subB.id === s.id
                           ? 'bg-indigo-600 text-white border-indigo-500'
@@ -1531,7 +1828,9 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
                       }`}
                     >
                       <span className="block truncate">{s.emoji} {s.name}</span>
-                      <span className={`font-mono text-[10px] ${subB.id === s.id ? 'text-indigo-100' : 'text-slate-400'}`}>{s.formula}</span>
+                      {grade !== 'g1_3' && (
+                        <span className={`font-mono text-[10px] ${subB.id === s.id ? 'text-indigo-100' : 'text-slate-400'}`}>{s.formula}</span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -1552,28 +1851,27 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
             </button>
 
             <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
-              <span className="text-[10px] font-bold text-slate-400 self-center mr-1">Try cool combos:</span>
-              {[
-                ['na', 'water', 'Sodium + Water'],
-                ['vinegar', 'soda', 'Volcano Fizz'],
-                ['agno3', 'nacl', 'White Snow'],
-                ['oil', 'water', 'Oil Layers'],
-                ['cuso4', 'fe', 'Copper Plating'],
-              ].map(([idA, idB, label]) => (
+              <span className="text-[10px] font-bold text-slate-400 self-center mr-1">
+                {GRADE_OPTIONS.find((g) => g.id === grade)?.short} picks:
+              </span>
+              {chemExps.map((exp) => (
                 <button
-                  key={label}
+                  key={`chip-${exp.title}`}
                   type="button"
                   onClick={() => {
-                    const fA = SUBSTANCES.find((x) => x.id === idA)!;
-                    const fB = SUBSTANCES.find((x) => x.id === idB)!;
+                    const fA = SUBSTANCES.find((x) => x.id === exp.aId);
+                    const fB = SUBSTANCES.find((x) => x.id === exp.bId);
+                    if (!fA || !fB) return;
                     setSubA(fA);
                     setSubB(fB);
+                    setActiveExpTitle(exp.title);
+                    setReactionStarted(true);
                     setMixSeed((n) => n + 1);
                     playCorrect();
                   }}
                   className="rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-cyan-300 border border-blue-200 dark:border-blue-800 px-2.5 py-1 text-[10px] font-bold hover:bg-blue-100 dark:hover:bg-blue-900/60"
                 >
-                  {label}
+                  {exp.emoji} {exp.title}
                 </button>
               ))}
             </div>
@@ -1582,7 +1880,7 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <div className="lg:col-span-8 grid grid-cols-4 sm:grid-cols-5 gap-2">
-            {ELEMENTS.map((el) => (
+            {gradeElements.map((el) => (
               <button
                 key={el.z}
                 type="button"
@@ -1652,9 +1950,26 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
   const [co2, setCo2] = useState(65);
   const [water, setWater] = useState(80);
   const [dnaInput, setDnaInput] = useState('TACGGCCAT');
+  const [activeExpTitle, setActiveExpTitle] = useState<string>('');
 
   const ecgRef = useRef<HTMLCanvasElement | null>(null);
   const photoRef = useRef<HTMLCanvasElement | null>(null);
+
+  const applyBioPreset = (p: BioExperimentPreset) => {
+    setTool(p.tool);
+    setActiveExpTitle(p.title);
+    if (p.cellKind) setCellKind(p.cellKind);
+    if (p.activity !== undefined) setActivity(p.activity);
+    if (p.sunlight !== undefined) setSunlight(p.sunlight);
+    if (p.co2 !== undefined) setCo2(p.co2);
+    if (p.water !== undefined) setWater(p.water);
+    if (p.dnaInput) setDnaInput(p.dnaInput);
+  };
+
+  useEffect(() => {
+    const first = BIO_GRADE_EXPERIMENTS[grade][0];
+    if (first) applyBioPreset(first);
+  }, [grade]);
 
   const visibleOrganelles = useMemo(() => ORGANELLES.filter((o) => o.in.includes(cellKind)), [cellKind]);
   useEffect(() => {
@@ -1799,8 +2114,47 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
     return out;
   }, [mrna]);
 
+  const bioExps = BIO_GRADE_EXPERIMENTS[grade];
+
   return (
     <div className="space-y-4">
+      {/* Grade-matched Biology Experiments */}
+      <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/25 p-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+            {GRADE_OPTIONS.find((g) => g.id === grade)?.label} Biology Experiments
+          </p>
+          <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+            Tap any card to load
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          {bioExps.map((exp) => {
+            const active = activeExpTitle === exp.title;
+            return (
+              <button
+                key={`${grade}-${exp.title}`}
+                type="button"
+                onClick={() => { playCorrect(); applyBioPreset(exp); }}
+                className={`rounded-xl p-2.5 text-left border transition-all ${
+                  active
+                    ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-indigo-400'
+                }`}
+              >
+                <p className="text-xs font-extrabold flex items-center gap-1.5">
+                  <span>{exp.emoji}</span>
+                  <span className="truncate">{exp.title}</span>
+                </p>
+                <p className={`text-[10px] mt-0.5 leading-snug ${active ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'}`}>
+                  {exp.goal}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex flex-wrap rounded-xl bg-slate-100 dark:bg-slate-800 p-1 gap-1">
           {[
@@ -1979,16 +2333,20 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
           <div className="rounded-2xl bg-[#0b1e49] text-white p-4 font-mono text-sm space-y-2 overflow-x-auto">
             <p><span className="text-blue-200 text-xs mr-2">DNA 1:</span> <span className="tracking-widest text-cyan-300 font-bold">{cleanDna || '—'}</span></p>
             <p><span className="text-blue-200 text-xs mr-2">DNA 2:</span> <span className="tracking-widest text-amber-300 font-bold">{compDna || '—'}</span></p>
-            <p><span className="text-blue-200 text-xs mr-2">mRNA:</span> <span className="tracking-widest text-emerald-300 font-bold">{mrna || '—'}</span></p>
+            {grade !== 'g1_3' && grade !== 'g4_5' && (
+              <p><span className="text-blue-200 text-xs mr-2">mRNA:</span> <span className="tracking-widest text-emerald-300 font-bold">{mrna || '—'}</span></p>
+            )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            {codons.map((c, idx) => (
-              <div key={idx} className="rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 px-3 py-2 text-center">
-                <p className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-300">{c.codon}</p>
-                <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300">{c.aa}</p>
-              </div>
-            ))}
-          </div>
+          {(grade === 'g9_10' || grade === 'g11_12') && (
+            <div className="flex flex-wrap gap-2">
+              {codons.map((c, idx) => (
+                <div key={idx} className="rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 px-3 py-2 text-center">
+                  <p className="font-mono text-xs font-bold text-blue-700 dark:text-cyan-300">{c.codon}</p>
+                  <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300">{c.aa}</p>
+                </div>
+              ))}
+            </div>
+          )}
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2.5">
             {gradeValue(grade, {
               g1_3: `🌟 Grades 1–3: DNA is a secret recipe built from 4 puzzle letters (A, T, G, C) that always match in pairs!`,
@@ -2047,9 +2405,9 @@ export function ScienceLabScreen({ onAskMork }: ScienceLabScreenProps) {
               </p>
             </div>
           </div>
-          <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 border border-white/25 px-3 py-1.5 text-xs font-bold self-start">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-200 self-start">
             <GraduationCap className="h-4 w-4 text-amber-300" />
-            <span>{activeGradeMeta.label} · {activeGradeMeta.focus}</span>
+            <span>{activeGradeMeta.kitName} · {activeGradeMeta.focus}</span>
           </div>
         </div>
 

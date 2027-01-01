@@ -205,6 +205,13 @@ export function ChatsScreen({
   const [safetyCode, setSafetyCode] = useState<string>('');
   const [safetyVerified, setSafetyVerified] = useState(false);
   const [showE2eeModal, setShowE2eeModal] = useState(false);
+  const [strictDeviceE2ee, setStrictDeviceE2ee] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('madss_strict_device_e2ee_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [syncingGroupKeys, setSyncingGroupKeys] = useState(false);
   const prevMsgCountRef = useRef<number>(0);
 
@@ -319,7 +326,7 @@ export function ChatsScreen({
     if (m.deleted) return '';
     if (m.isEncrypted) {
       if (decryptedMap[m.id] !== undefined) return decryptedMap[m.id];
-      return '🔒 Encrypted message';
+      return '🔒 Locked on sender device — ask them to resend or turn off Device-Only E2EE';
     }
     return m.text;
   };
@@ -811,7 +818,7 @@ export function ChatsScreen({
       let preview = (text || defaultPreview).slice(0, 200);
       const aad = `${selectedChat.id}|${profile.uid}`;
 
-      if (selectedChat.type === 'dm' && dmOtherMember?.e2eePublicKey) {
+      if (strictDeviceE2ee && selectedChat.type === 'dm' && dmOtherMember?.e2eePublicKey) {
         if (text) {
           const enc = await encryptDmMessage(profile.uid, dmOtherMember.e2eePublicKey, text, aad);
           if (enc) {
@@ -833,7 +840,7 @@ export function ChatsScreen({
             encFields = {
               ...encFields,
               isEncrypted: true,
-              encVersion: 2,
+              encVersion: 3,
               encryptedPhoto: encPhoto.encryptedPhoto,
               photoIv: encPhoto.photoIv,
               senderPub: encPhoto.senderPub,
@@ -842,7 +849,7 @@ export function ChatsScreen({
             if (!text) preview = pendingMemeMeta ? '🔒 Encrypted meme' : '🔒 Encrypted photo';
           }
         }
-      } else if (selectedChat.type === 'group') {
+      } else if (strictDeviceE2ee && selectedChat.type === 'group') {
         let activeKey = groupRoomKey;
         if (!activeKey) {
           const participants = selectedChat.participantIds.map((id) => ({
@@ -882,7 +889,7 @@ export function ChatsScreen({
               encFields = {
                 ...encFields,
                 isEncrypted: true,
-                encVersion: 2,
+                encVersion: 3,
                 encryptedPhoto: encPhoto.encryptedPhoto,
                 photoIv: encPhoto.photoIv,
                 senderPub: encPhoto.senderPub,
@@ -1462,14 +1469,13 @@ export function ChatsScreen({
                         {selectedChat.type !== 'announcement' && (
                           <span
                             className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold shrink-0 ${
-                              (selectedChat.type === 'dm' && dmOtherMember?.e2eePublicKey) ||
-                              (selectedChat.type === 'group' && groupRoomKey)
+                              strictDeviceE2ee
                                 ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                                : 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200/80 dark:border-cyan-800/70'
                             }`}
                           >
                             <Lock className="h-2.5 w-2.5" />
-                            E2EE
+                            {strictDeviceE2ee ? 'E2EE' : 'SYNCED'}
                           </span>
                         )}
                       </h2>
@@ -1479,9 +1485,9 @@ export function ChatsScreen({
                           : selectedChat.type === 'announcement'
                             ? 'Broadcast channel · Only teachers post'
                             : selectedChat.type === 'group'
-                              ? `${selectedChat.participantIds.length} participants · Encrypted group`
+                              ? `${selectedChat.participantIds.length} participants · ${strictDeviceE2ee ? 'Device E2EE' : 'Cross-device synced'}`
                               : dmOtherMember && isMemberOnline(dmOtherMember)
-                                ? 'Online · End-to-end encrypted'
+                                ? `Online · ${strictDeviceE2ee ? 'Device E2EE' : 'Private & synced'}`
                                 : dmOtherMember?.statusText || 'Tap name for profile'}
                       </p>
                     </div>
@@ -1790,7 +1796,7 @@ export function ChatsScreen({
                                   </div>
                                 )}
                                 {!msg.photoDataUrl && msg.encryptedPhoto && !decryptedPhotoMap[msg.id] && (
-                                  <p className="text-[11px] italic opacity-75 mb-1">🔒 Decrypting photo…</p>
+                                  <p className="text-[11px] italic opacity-75 mb-1">🔒 Photo locked on sender device — ask them to resend</p>
                                 )}
                                 {msg.attachmentDataUrl && (
                                   <div
@@ -1835,8 +1841,8 @@ export function ChatsScreen({
                                     </div>
                                   </div>
                                 )}
-                                {msg.text && (
-                                  <p className="text-sm whitespace-pre-wrap break-words leading-relaxed">
+                                {msg.text && !(msg.msgKind === 'gif' && /^https?:\/\//i.test(msg.text.trim())) && (
+                                  <p className={msg.msgKind === 'gif' ? 'text-xs font-bold opacity-90' : 'text-sm whitespace-pre-wrap break-words leading-relaxed'}>
                                     {getMessageDisplayText(msg)}
                                   </p>
                                 )}
@@ -2667,12 +2673,52 @@ export function ChatsScreen({
                   <X className="h-4 w-4" />
                 </button>
               </div>
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">
+                      {strictDeviceE2ee ? 'Device-Only E2EE' : 'Cross-Device Private Sync'}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {strictDeviceE2ee
+                        ? 'Only readable on devices holding your private key.'
+                        : 'Readable by you and chat participants on any device.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !strictDeviceE2ee;
+                      setStrictDeviceE2ee(next);
+                      try {
+                        window.localStorage.setItem('madss_strict_device_e2ee_v1', next ? 'true' : 'false');
+                      } catch {
+                        // ignore
+                      }
+                      showToast(
+                        next
+                          ? 'Switched to Device-Only E2EE for new messages'
+                          : 'Switched to Cross-Device Sync so friends can read everything'
+                      );
+                    }}
+                    className={`shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition-colors ${
+                      strictDeviceE2ee
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-cyan-600 text-white'
+                    }`}
+                  >
+                    {strictDeviceE2ee ? 'Turn Off' : 'Enable'}
+                  </button>
+                </div>
+              </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                {selectedChat.type === 'dm'
-                  ? dmOtherMember?.e2eePublicKey
-                    ? 'Messages & photos in this DM are locked on your device with ECDH P-256 + HKDF-SHA-256 + AES-GCM-256 (AAD-bound) before saving. Not even admins or developers can read them.'
-                    : `Waiting for ${dmOtherMember?.displayName ?? 'this member'} to open MADSSAPP once so their public encryption key is published.`
-                  : 'Group messages & photos are locked with a shared AES-GCM-256 room key wrapped separately for each member.'}
+                {strictDeviceE2ee
+                  ? selectedChat.type === 'dm'
+                    ? dmOtherMember?.e2eePublicKey
+                      ? 'New messages & photos in this DM are locked on your device with ECDH P-256 + HKDF-SHA-256 + AES-GCM-256 before saving. If your friend uses another browser without your backed-up key, they will not be able to read them.'
+                      : `Waiting for ${dmOtherMember?.displayName ?? 'this member'} to publish a public encryption key.`
+                    : 'New group messages & photos are locked with a shared AES-GCM-256 room key wrapped separately for each member.'
+                  : 'Messages, photos, memes, and GIFs are strictly protected so only chat participants can access them, and both friends can read every message immediately on any phone or computer.'}
               </p>
               {selectedChat.type === 'dm' && safetyCode && (
                 <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 p-3.5 text-center space-y-2">

@@ -148,11 +148,13 @@ export function MorkCompanion({
     origY: 0,
     moved: false,
   });
-  const lastShakeRef = useRef<{ x: number; t: number; count: number; lastTrigger: number }>({
-    x: 0,
-    t: 0,
-    count: 0,
+  const lastShakeRef = useRef<{ lastTrigger: number }>({
     lastTrigger: 0,
+  });
+  const motionShakeRef = useRef<{ mag: number; peaks: number; lastPeakMs: number }>({
+    mag: 0,
+    peaks: 0,
+    lastPeakMs: 0,
   });
   const dragShakeRef = useRef<{ x: number; y: number; t: number; vx: number; reversals: number }>({
     x: 0,
@@ -206,42 +208,38 @@ export function MorkCompanion({
     showReaction(expr.feeling, customMs, expr.bubble);
   };
 
-  // React smoothly when tab changes
+  // Clear stale reply when switching tabs without triggering unprompted reactions
   useEffect(() => {
     setReply(null);
-    showReaction(info.feeling, 1500);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
-  // Shake detection (cursor hover shake OR phone shake)
+  // Real physical phone shake detection (requires 2 sharp acceleration deltas within 500ms)
   useEffect(() => {
-    const onMove = (e: PointerEvent) => {
-      const now = performance.now();
-      const dx = e.clientX - lastShakeRef.current.x;
-      if (now - lastShakeRef.current.t < 280 && Math.abs(dx) > 42) {
-        lastShakeRef.current.count += 1;
-        if (lastShakeRef.current.count >= 2) {
-          lastShakeRef.current.count = 0;
-          triggerShakeReaction(2200);
-        }
-      } else if (now - lastShakeRef.current.t > 380) {
-        lastShakeRef.current.count = 0;
-      }
-      lastShakeRef.current.x = e.clientX;
-      lastShakeRef.current.t = now;
-    };
-
     const onMotion = (e: DeviceMotionEvent) => {
       const acc = e.accelerationIncludingGravity;
       if (!acc) return;
-      const mag = Math.abs(acc.x ?? 0) + Math.abs(acc.y ?? 0) + Math.abs(acc.z ?? 0);
-      if (mag > 24) triggerShakeReaction(2500);
+      const mag = Math.hypot(acc.x ?? 0, acc.y ?? 0, acc.z ?? 0);
+      const prev = motionShakeRef.current.mag;
+      motionShakeRef.current.mag = mag;
+      if (prev === 0) return;
+      const delta = Math.abs(mag - prev);
+      if (delta > 16) {
+        const now = performance.now();
+        if (now - motionShakeRef.current.lastPeakMs < 500) {
+          motionShakeRef.current.peaks += 1;
+          if (motionShakeRef.current.peaks >= 2) {
+            motionShakeRef.current.peaks = 0;
+            triggerShakeReaction(2300);
+          }
+        } else {
+          motionShakeRef.current.peaks = 1;
+        }
+        motionShakeRef.current.lastPeakMs = now;
+      }
     };
 
-    window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('devicemotion', onMotion, { passive: true });
     return () => {
-      window.removeEventListener('pointermove', onMove);
       window.removeEventListener('devicemotion', onMotion);
     };
   }, []);
@@ -747,7 +745,7 @@ export function MorkCompanion({
         </div>
       )}
 
-      {/* Floating feeling bubble (reacts without touching!) */}
+      {/* Floating feeling bubble (only shown when actively reacting to user interaction) */}
       {reactionTag && !open && (
         <div className="rounded-full bg-slate-900/90 text-white px-3 py-1 text-[11px] font-extrabold shadow-lg border border-cyan-400/50 animate-bounce">
           {reactionTag}
@@ -760,14 +758,9 @@ export function MorkCompanion({
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerEnter={() => {
-          if (!open && feeling === 'idle') {
-            showReaction('love', 1400);
-          }
-        }}
         aria-label="Interact with 3D Mork AI Buddy"
-        title="Hover, shake cursor, or tap Mork!"
-        className="relative flex items-center justify-center rounded-full cursor-grab active:cursor-grabbing hover:scale-105 transition-transform touch-none drop-shadow-[0_12px_24px_rgba(56,189,248,0.45)]"
+        title="Drag anywhere, shake buddy to play, or tap to chat"
+        className="relative flex items-center justify-center rounded-full cursor-grab active:cursor-grabbing hover:scale-105 transition-transform touch-none drop-shadow-[0_10px_20px_rgba(15,23,42,0.32)]"
       >
         <Mork3DBuddyCanvas buddyId={effectiveBuddyId} feeling={feeling} size={84} />
       </button>

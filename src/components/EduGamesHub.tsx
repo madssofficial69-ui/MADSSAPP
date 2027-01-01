@@ -14,6 +14,7 @@ import {
   Heart,
   HelpCircle,
   Keyboard,
+  Play,
   RefreshCw,
   Smile,
   Sparkles,
@@ -22,6 +23,7 @@ import {
   Trophy,
   UserPlus,
   Users,
+  X,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -306,6 +308,23 @@ export function EduGamesHub({
   const [sportsCoachOpen, setSportsCoachOpen] = useState(false);
   const [rewardBanner, setRewardBanner] = useState<string | null>(null);
   const [eduBoostActive, setEduBoostActive] = useState(false);
+  const [previewGame, setPreviewGame] = useState<{
+    id: string;
+    title: string;
+    desc: string;
+    emoji: string;
+    category: string;
+    accent?: string;
+    gradient?: string;
+    best?: number;
+    howToPlay: string;
+    controls: string;
+    highlights?: string[];
+    onPlay: () => void;
+    onPlayLabel?: string;
+    onPlayFriend?: () => void;
+    onInvite?: () => void;
+  } | null>(null);
 
   // ---------- Daily Lucky Study Wheel ----------
   const [wheelSpunToday, setWheelSpunToday] = useState<boolean>(() => {
@@ -1405,7 +1424,7 @@ export function EduGamesHub({
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-1">
                     <span className="text-xs font-bold text-indigo-600 dark:text-teal-300">
-                      Play &amp; Learn →
+                      Play →
                     </span>
                     <div className="flex items-center gap-1.5">
                       {best > 0 && (
@@ -1413,6 +1432,38 @@ export function EduGamesHub({
                           <Trophy className="h-3.5 w-3.5" /> {best}
                         </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          playTap();
+                          setPreviewGame({
+                            id: item.id,
+                            title: item.title,
+                            desc: item.desc,
+                            emoji: item.emoji,
+                            category: `Classic · ${edu.subject}`,
+                            accent: item.accent,
+                            best,
+                            howToPlay: item.desc,
+                            controls: 'Tap / click or keyboard arrows depending on game mode.',
+                            onPlay: () => {
+                              setPreviewGame(null);
+                              playStartGame();
+                              setRewardBanner(null);
+                              setActiveClassicId(item.id);
+                            },
+                            onInvite: () => {
+                              setPreviewGame(null);
+                              openInviteModal({ presetGameId: item.id, presetGameTitle: item.title });
+                            },
+                          });
+                        }}
+                        className="h-7 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                      >
+                        <Eye className="h-3 w-3" />
+                        Preview
+                      </button>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -1593,7 +1644,44 @@ export function EduGamesHub({
                     </div>
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playTap();
+                      setPreviewGame({
+                        id: item.id,
+                        title: item.title,
+                        desc: item.desc,
+                        emoji: item.emoji,
+                        category: `2-Player · ${item.category}`,
+                        accent: item.accent,
+                        howToPlay: item.desc,
+                        controls: 'Play live vs Bot Coach, pass-and-play on one device, or invite a friend online.',
+                        onPlay: () => {
+                          setPreviewGame(null);
+                          playStartGame();
+                          setRewardBanner(null);
+                          setActive2pGame({ id: item.id, mode: 'coach' });
+                        },
+                        onPlayLabel: 'Play vs Bot',
+                        onPlayFriend: () => {
+                          setPreviewGame(null);
+                          playStartGame();
+                          setRewardBanner(null);
+                          setActive2pGame({ id: item.id, mode: 'local' });
+                        },
+                        onInvite: () => {
+                          setPreviewGame(null);
+                          openInviteModal({ presetGameId: item.id, presetGameTitle: item.title });
+                        },
+                      });
+                    }}
+                    className="min-h-[38px] px-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold inline-flex items-center justify-center gap-1"
+                  >
+                    <Eye className="h-3.5 w-3.5 shrink-0" />
+                    View
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1601,7 +1689,7 @@ export function EduGamesHub({
                       setRewardBanner(null);
                       setActive2pGame({ id: item.id, mode: 'coach' });
                     }}
-                    className="min-h-[38px] px-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-extrabold inline-flex items-center justify-center gap-1"
+                    className="min-h-[38px] px-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-extrabold inline-flex items-center justify-center gap-1"
                   >
                     <GraduationCap className="h-3.5 w-3.5 shrink-0" />
                     Bot
@@ -1613,15 +1701,15 @@ export function EduGamesHub({
                       setRewardBanner(null);
                       setActive2pGame({ id: item.id, mode: 'local' });
                     }}
-                    className="min-h-[38px] px-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-[10px] font-extrabold inline-flex items-center justify-center gap-1"
+                    className="min-h-[38px] px-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-[10px] font-extrabold inline-flex items-center justify-center gap-1"
                   >
                     <Users className="h-3.5 w-3.5 shrink-0" />
-                    2P Local
+                    2P
                   </button>
                   <button
                     type="button"
                     onClick={() => openInviteModal({ presetGameId: item.id, presetGameTitle: item.title })}
-                    className="min-h-[38px] px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold inline-flex items-center justify-center gap-1"
+                    className="min-h-[38px] px-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold inline-flex items-center justify-center gap-1"
                   >
                     <UserPlus className="h-3.5 w-3.5 shrink-0" />
                     Invite
@@ -1666,22 +1754,20 @@ export function EduGamesHub({
         {renderWayBar()}
 
         {/* Nitro Circuit 3D Racing Spotlight */}
-        <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-cyan-950 to-indigo-950 border border-cyan-500/30 p-4 sm:p-5 text-white shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
+        <div className="rounded-3xl bg-gradient-to-r from-slate-950 via-cyan-950 to-indigo-950 border border-cyan-500/35 p-5 sm:p-6 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
             <div className="h-12 w-12 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 flex items-center justify-center shrink-0">
               <CarFront className="h-6 w-6" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-300">
-                  3D Supercar GP · Fullscreen · 9:16 &amp; 16:9
-                </span>
-              </div>
-              <h3 className="font-display text-lg font-extrabold truncate">
+            <div className="min-w-0 space-y-1">
+              <p className="text-[11px] font-bold text-cyan-300">
+                Fullscreen 3D Showroom · 10 Vehicles · Solo &amp; Friends
+              </p>
+              <h3 className="font-display text-xl font-extrabold truncate">
                 Nitro Circuit 3D Racing
               </h3>
-              <p className="text-xs text-slate-300 truncate">
-                Race smart AI rivals or invite friends onto the same server in real time.
+              <p className="text-xs text-slate-300">
+                Supercar GT, Sky Hover Jet, Monster Truck, Formula GP, Cyber Pickup, Dune Buggy, Neon Moto, Muscle V8, Rally WRC &amp; Star Jet.
               </p>
             </div>
           </div>
@@ -1689,13 +1775,48 @@ export function EduGamesHub({
             <button
               type="button"
               onClick={() => {
+                playTap();
+                setPreviewGame({
+                  id: 'racing3d',
+                  title: 'Nitro Circuit 3D Racing',
+                  desc: 'Smooth, zero-lag fullscreen 3D garage showroom with 10 distinct vehicles, fixed steering, drift physics, nitro boosts, F1 start lights, and multiplayer.',
+                  emoji: '🏎️',
+                  category: '3D Arcade Racing · Fullscreen',
+                  gradient: 'from-slate-950 via-cyan-900 to-indigo-900',
+                  highlights: ['Supercar GT', 'Sky Hover Jet', 'Monster Truck', 'Formula GP', 'Cyber Pickup', 'Dune Buggy', 'Neon Moto', 'Muscle V8', 'Rally WRC', 'Star Jet'],
+                  howToPlay: 'Pick any of the 10 rides in the live 3D showroom, pick paint color & lap count, then race AI rivals or invite friends online.',
+                  controls: 'WASD / Arrows to drive · Space for Nitro · Shift to Drift · C to switch camera · Auto-Turn & Auto-Gas toggles built in.',
+                  onPlay: () => {
+                    setPreviewGame(null);
+                    playStartGame();
+                    setRacingMode('bots');
+                    setGame('racing3d');
+                  },
+                  onPlayLabel: 'Open Fullscreen 3D',
+                  onInvite: () => {
+                    setPreviewGame(null);
+                    playStartGame();
+                    setRacingMode('friends');
+                    setGame('racing3d');
+                  },
+                });
+              }}
+              className="min-h-[42px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Eye className="h-4 w-4" />
+              Preview
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 playStartGame();
                 setRacingMode('bots');
                 setGame('racing3d');
               }}
-              className="min-h-[40px] px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-extrabold"
+              className="min-h-[42px] px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5"
             >
-              Race AI Bots →
+              <Play className="h-3.5 w-3.5 fill-current" />
+              Play 3D →
             </button>
             <button
               type="button"
@@ -1704,9 +1825,9 @@ export function EduGamesHub({
                 setRacingMode('friends');
                 setGame('racing3d');
               }}
-              className="min-h-[40px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+              className="min-h-[42px] px-3.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-bold"
             >
-              Race Friends
+              Friends
             </button>
           </div>
         </div>
@@ -1878,19 +1999,51 @@ export function EduGamesHub({
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-block text-xs font-bold text-indigo-600 dark:text-teal-300">
-                    Play &amp; Learn →
+                    Play →
                   </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openInviteModal({ presetGameId: g.id, presetGameTitle: g.title });
-                    }}
-                    className="h-7 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold inline-flex items-center gap-1 transition-colors"
-                  >
-                    <UserPlus className="h-3 w-3" />
-                    Friend
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        playTap();
+                        setPreviewGame({
+                          id: g.id,
+                          title: g.title,
+                          desc: g.desc,
+                          emoji: g.emoji || '🎮',
+                          category: `Edu · ${edu.subject}`,
+                          gradient: g.gradient,
+                          best: g.best,
+                          howToPlay: g.desc,
+                          controls: 'Tap answers on screen or use keyboard shortcuts during the round.',
+                          onPlay: () => {
+                            setPreviewGame(null);
+                            g.start();
+                          },
+                          onInvite: () => {
+                            setPreviewGame(null);
+                            openInviteModal({ presetGameId: g.id, presetGameTitle: g.title });
+                          },
+                        });
+                      }}
+                      className="h-7 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <Eye className="h-3 w-3" />
+                      Preview
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openInviteModal({ presetGameId: g.id, presetGameTitle: g.title });
+                      }}
+                      className="h-7 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <UserPlus className="h-3 w-3" />
+                      Friend
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -1919,6 +2072,127 @@ export function EduGamesHub({
             >
               Show All ({visibleGames.length})
             </button>
+          </div>
+        )}
+
+        {/* Fullscreen Game Preview Modal */}
+        {previewGame && (
+          <div
+            className="fixed inset-0 z-[120] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6"
+            onClick={() => setPreviewGame(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Preview ${previewGame.title}`}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-3xl max-h-[92dvh] overflow-y-auto rounded-[28px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col"
+            >
+              <div
+                className={`relative p-6 sm:p-10 text-white flex flex-col justify-between min-h-[220px] sm:min-h-[270px] rounded-t-[27px] ${
+                  previewGame.gradient ? `bg-gradient-to-br ${previewGame.gradient}` : ''
+                }`}
+                style={!previewGame.gradient && previewGame.accent ? { backgroundColor: previewGame.accent } : undefined}
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <span className="text-xs font-bold tracking-wide text-white/90">
+                    {previewGame.category}
+                    {previewGame.best && previewGame.best > 0 ? ` · Best ${previewGame.best}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewGame(null)}
+                    aria-label="Close preview"
+                    className="h-9 w-9 rounded-full bg-black/30 hover:bg-black/50 flex items-center justify-center text-white transition"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="mt-6 flex flex-col sm:flex-row sm:items-end gap-5">
+                  <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-3xl bg-white/15 backdrop-blur-sm border border-white/25 flex items-center justify-center text-5xl sm:text-6xl shadow-lg shrink-0">
+                    {previewGame.emoji}
+                  </div>
+                  <div className="space-y-1.5 min-w-0">
+                    <h2 className="font-display text-2xl sm:text-3xl font-black leading-tight">
+                      {previewGame.title}
+                    </h2>
+                    <p className="text-sm text-white/90 max-w-xl leading-relaxed">
+                      {previewGame.desc}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-5 sm:p-6 space-y-5">
+                {previewGame.highlights && previewGame.highlights.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Included Vehicles
+                    </p>
+                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      {previewGame.highlights.join(' · ')}
+                    </p>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 p-4 space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-cyan-300">
+                      How to Play
+                    </p>
+                    <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                      {previewGame.howToPlay}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 p-4 space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-300">
+                      Controls
+                    </p>
+                    <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                      {previewGame.controls}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={previewGame.onPlay}
+                    className="flex-1 min-w-[160px] min-h-[48px] px-6 rounded-2xl madss-gradient hover:brightness-110 text-white text-sm font-extrabold shadow-md inline-flex items-center justify-center gap-2 transition"
+                  >
+                    <Play className="h-4 w-4 fill-current" />
+                    {previewGame.onPlayLabel || 'Play Now'}
+                  </button>
+                  {previewGame.onPlayFriend && (
+                    <button
+                      type="button"
+                      onClick={previewGame.onPlayFriend}
+                      className="min-h-[48px] px-5 rounded-2xl bg-teal-600 hover:bg-teal-500 text-white text-sm font-bold inline-flex items-center justify-center gap-2"
+                    >
+                      <Users className="h-4 w-4" />
+                      2P Local
+                    </button>
+                  )}
+                  {previewGame.onInvite && (
+                    <button
+                      type="button"
+                      onClick={previewGame.onInvite}
+                      className="min-h-[48px] px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold inline-flex items-center justify-center gap-2"
+                    >
+                      <UserPlus className="h-4 w-4" />
+                      Play with Friend
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPreviewGame(null)}
+                    className="min-h-[48px] px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </div>

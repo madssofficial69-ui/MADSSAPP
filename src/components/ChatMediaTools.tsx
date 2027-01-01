@@ -9,9 +9,14 @@ export interface TenorGifDef {
   url: string;
   previewUrl: string;
   tag: string;
+  emoji: string;
+  bg: string;
+  accent: string;
+  caption: string;
+  anim: 'bounce' | 'spin' | 'pulse' | 'shake' | 'float';
 }
 
-// Curated high-performance real Tenor GIFs hosted on official media.tenor.com CDN
+// Curated Tenor GIFs with matching built-in animated sticker fallbacks so nothing ever breaks or turns into the wrong card
 export const TENOR_GIFS: TenorGifDef[] = [
   // Trending / Celebration
   {
@@ -21,6 +26,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/2l9kR1l54tYAAAAC/cat-dance.gif',
     previewUrl: 'https://media.tenor.com/2l9kR1l54tYAAAAC/cat-dance.gif',
     tag: 'DANCE',
+    emoji: '🐱🎉',
+    bg: 'from-pink-600 via-purple-600 to-cyan-500',
+    accent: '#f472b6',
+    caption: 'PARTY CAT!',
+    anim: 'bounce',
   },
   {
     id: 'tenor-cheering',
@@ -29,6 +39,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/x8v1oNUOmg4AAAAC/rick-and-morty-cheering.gif',
     previewUrl: 'https://media.tenor.com/x8v1oNUOmg4AAAAC/rick-and-morty-cheering.gif',
     tag: 'CHEER',
+    emoji: '🙌',
+    bg: 'from-emerald-600 via-teal-500 to-cyan-500',
+    accent: '#2dd4bf',
+    caption: 'LETSS GOOO!',
+    anim: 'bounce',
   },
   {
     id: 'tenor-fire-elmo',
@@ -37,6 +52,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/bCqU1xL0dSAAAAAC/elmo-fire.gif',
     previewUrl: 'https://media.tenor.com/bCqU1xL0dSAAAAAC/elmo-fire.gif',
     tag: 'HYPE',
+    emoji: '🔥',
+    bg: 'from-orange-600 via-rose-600 to-amber-500',
+    accent: '#fbbf24',
+    caption: 'PURE HYPE!',
+    anim: 'pulse',
   },
   {
     id: 'tenor-high-five',
@@ -45,6 +65,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/83pZ_B7WwT4AAAAC/high-five-cat.gif',
     previewUrl: 'https://media.tenor.com/83pZ_B7WwT4AAAAC/high-five-cat.gif',
     tag: 'TEAMWORK',
+    emoji: '🙏',
+    bg: 'from-sky-600 via-blue-600 to-indigo-600',
+    accent: '#38bdf8',
+    caption: 'HIGH FIVE!',
+    anim: 'bounce',
   },
 
   // Reactions
@@ -55,6 +80,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/D4sV9Jj-mXUAAAAC/mind-blown-explosion.gif',
     previewUrl: 'https://media.tenor.com/D4sV9Jj-mXUAAAAC/mind-blown-explosion.gif',
     tag: 'SHOCK',
+    emoji: '🤯',
+    bg: 'from-slate-900 via-indigo-900 to-rose-700',
+    accent: '#f43f5e',
+    caption: 'MIND BLOWN!',
+    anim: 'shake',
   },
   {
     id: 'tenor-laughing-leonardo',
@@ -63,6 +93,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/y8Uom6vQhfsAAAAC/leonardo-dicaprio-laughing.gif',
     previewUrl: 'https://media.tenor.com/y8Uom6vQhfsAAAAC/leonardo-dicaprio-laughing.gif',
     tag: 'LOL',
+    emoji: '🤣',
+    bg: 'from-amber-500 via-orange-500 to-rose-500',
+    accent: '#fde047',
+    caption: 'HAHAHA LOL!',
+    anim: 'shake',
   },
   {
     id: 'tenor-facepalm',
@@ -71,6 +106,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/0F95Q4bWlXIAAAAC/facepalm-star-trek.gif',
     previewUrl: 'https://media.tenor.com/0F95Q4bWlXIAAAAC/facepalm-star-trek.gif',
     tag: 'BRUH',
+    emoji: '🤦',
+    bg: 'from-slate-800 via-slate-700 to-indigo-800',
+    accent: '#94a3b8',
+    caption: 'BRUH MOMENT',
+    anim: 'pulse',
   },
   {
     id: 'tenor-popcorn',
@@ -79,6 +119,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/o1bZ98Vb-vIAAAAC/popcorn-eating.gif',
     previewUrl: 'https://media.tenor.com/o1bZ98Vb-vIAAAAC/popcorn-eating.gif',
     tag: 'DRAMA',
+    emoji: '🍿',
+    bg: 'from-rose-700 via-red-600 to-amber-500',
+    accent: '#fcd34d',
+    caption: 'THIS IS GOOD',
+    anim: 'float',
   },
   {
     id: 'tenor-nod-yes',
@@ -87,6 +132,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/bQ9U-b48BvwAAAAC/nod-yes.gif',
     previewUrl: 'https://media.tenor.com/bQ9U-b48BvwAAAAC/nod-yes.gif',
     tag: 'RESPECT',
+    emoji: '🫡',
+    bg: 'from-emerald-800 via-teal-700 to-cyan-600',
+    accent: '#5eead4',
+    caption: 'BIG RESPECT',
+    anim: 'pulse',
   },
 
   // Study & Lab
@@ -97,6 +147,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/0YQf270oBv0AAAAC/typing-fast.gif',
     previewUrl: 'https://media.tenor.com/0YQf270oBv0AAAAC/typing-fast.gif',
     tag: 'STUDY',
+    emoji: '💻',
+    bg: 'from-slate-950 via-emerald-900 to-cyan-700',
+    accent: '#34d399',
+    caption: 'LOCKED IN!',
+    anim: 'shake',
   },
   {
     id: 'tenor-math-lady',
@@ -105,6 +160,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/h5TqL05sQ1EAAAAC/math-calculating.gif',
     previewUrl: 'https://media.tenor.com/h5TqL05sQ1EAAAAC/math-calculating.gif',
     tag: 'GENIUS',
+    emoji: '🧮',
+    bg: 'from-indigo-800 via-blue-700 to-cyan-600',
+    accent: '#93c5fd',
+    caption: 'CALCULATING…',
+    anim: 'float',
   },
   {
     id: 'tenor-brain-expanding',
@@ -113,6 +173,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/Qk9zR-1J8qMAAAAC/galaxy-brain.gif',
     previewUrl: 'https://media.tenor.com/Qk9zR-1J8qMAAAAC/galaxy-brain.gif',
     tag: '2000 IQ',
+    emoji: '🧠',
+    bg: 'from-violet-700 via-fuchsia-600 to-indigo-600',
+    accent: '#e879f9',
+    caption: 'GALAXY BRAIN',
+    anim: 'pulse',
   },
   {
     id: 'tenor-science-chem',
@@ -121,6 +186,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/39xI3TjG3yIAAAAC/science-experiment.gif',
     previewUrl: 'https://media.tenor.com/39xI3TjG3yIAAAAC/science-experiment.gif',
     tag: 'LAB',
+    emoji: '🧪',
+    bg: 'from-cyan-700 via-blue-700 to-indigo-800',
+    accent: '#22d3ee',
+    caption: 'SCIENCE TIME!',
+    anim: 'spin',
   },
 
   // Gaming
@@ -131,6 +201,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/lEaL5P8o83MAAAAC/victory-dance.gif',
     previewUrl: 'https://media.tenor.com/lEaL5P8o83MAAAAC/victory-dance.gif',
     tag: 'GG WP',
+    emoji: '🏆',
+    bg: 'from-emerald-600 via-teal-500 to-sky-500',
+    accent: '#6ee7b7',
+    caption: 'VICTORY GG!',
+    anim: 'bounce',
   },
   {
     id: 'tenor-rage-quit',
@@ -139,6 +214,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/w9cWzP16QZ8AAAAC/rage-keyboard.gif',
     previewUrl: 'https://media.tenor.com/w9cWzP16QZ8AAAAC/rage-keyboard.gif',
     tag: 'RAGE',
+    emoji: '🎮💢',
+    bg: 'from-red-900 via-rose-700 to-orange-600',
+    accent: '#fb7185',
+    caption: 'NOOOO!!',
+    anim: 'shake',
   },
   {
     id: 'tenor-shades-deal',
@@ -147,6 +227,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/vH_4e4PjCxsAAAAC/deal-with-it.gif',
     previewUrl: 'https://media.tenor.com/vH_4e4PjCxsAAAAC/deal-with-it.gif',
     tag: 'PRO',
+    emoji: '😎',
+    bg: 'from-slate-900 via-cyan-900 to-teal-600',
+    accent: '#2dd4bf',
+    caption: 'DEAL WITH IT',
+    anim: 'pulse',
   },
 
   // Animals
@@ -157,6 +242,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/7gK5Yh4Zq9MAAAAC/cat-vibing.gif',
     previewUrl: 'https://media.tenor.com/7gK5Yh4Zq9MAAAAC/cat-vibing.gif',
     tag: 'VIBE',
+    emoji: '😼',
+    bg: 'from-fuchsia-700 via-purple-600 to-indigo-700',
+    accent: '#e879f9',
+    caption: 'CAT VIBES',
+    anim: 'bounce',
   },
   {
     id: 'tenor-dog-smile',
@@ -165,6 +255,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/M6LgO3eRzH4AAAAC/dog-smile.gif',
     previewUrl: 'https://media.tenor.com/M6LgO3eRzH4AAAAC/dog-smile.gif',
     tag: 'HAPPY',
+    emoji: '🐶',
+    bg: 'from-amber-500 via-yellow-500 to-orange-500',
+    accent: '#fef08a',
+    caption: 'GOOD VIBES!',
+    anim: 'float',
   },
   {
     id: 'tenor-otter-heart',
@@ -173,6 +268,11 @@ export const TENOR_GIFS: TenorGifDef[] = [
     url: 'https://media.tenor.com/Y0q8qM4xQzAAAAAC/otter-cute.gif',
     previewUrl: 'https://media.tenor.com/Y0q8qM4xQzAAAAAC/otter-cute.gif',
     tag: 'WHOLESOME',
+    emoji: '🦦❤️',
+    bg: 'from-pink-600 via-rose-500 to-sky-500',
+    accent: '#fda4af',
+    caption: 'SO WHOLESOME',
+    anim: 'float',
   },
 ];
 
@@ -200,6 +300,10 @@ export const GIF_STICKERS: GifStickerDef[] = [
   { id: 'gif-lab', label: 'MADSSLAB', tag: 'SCIENCE', bg: 'from-cyan-700 via-blue-700 to-indigo-800', accent: '#22d3ee', emoji: '🧪', caption: 'EUREKA!!', anim: 'spin' },
   { id: 'gif-crown', label: 'ROYALTY', tag: 'KING', bg: 'from-amber-600 via-yellow-500 to-orange-600', accent: '#fef08a', emoji: '👑', caption: 'TOP TIER', anim: 'float' },
   { id: 'gif-clap', label: 'RESPECT', tag: 'CLAP', bg: 'from-indigo-700 via-sky-600 to-teal-500', accent: '#60a5fa', emoji: '👏', caption: 'PURE RESPECT', anim: 'pulse' },
+  { id: 'gif-wave', label: 'HEY FRIEND', tag: 'HELLO', bg: 'from-sky-500 via-blue-500 to-indigo-500', accent: '#bae6fd', emoji: '👋', caption: 'HEY THERE!', anim: 'bounce' },
+  { id: 'gif-heart', label: 'LOVE IT', tag: 'LOVE', bg: 'from-rose-500 via-pink-500 to-fuchsia-500', accent: '#fbcfe8', emoji: '❤️', caption: 'SO GOOD!', anim: 'pulse' },
+  { id: 'gif-study', label: 'STUDY MODE', tag: 'FOCUS', bg: 'from-indigo-800 via-blue-700 to-cyan-600', accent: '#7dd3fc', emoji: '📚', caption: 'STUDYING!', anim: 'float' },
+  { id: 'gif-sleep', label: 'BRB NAP', tag: 'TIRED', bg: 'from-slate-800 via-indigo-900 to-slate-900', accent: '#c4b5fd', emoji: '😴', caption: 'SO SLEEPY', anim: 'float' },
 ];
 
 export function parseTenorUrl(rawInput: string): string | null {
@@ -264,7 +368,30 @@ export function AnimatedGifSticker({
     );
   }
 
-  const def = GIF_STICKERS.find((g) => g.id === gifId) ?? GIF_STICKERS[0];
+  const safeCaption = caption && !/^https?:\/\//i.test(caption.trim()) ? caption.trim() : undefined;
+  const def =
+    GIF_STICKERS.find((g) => g.id === gifId) ??
+    (tenorItem
+      ? {
+          id: tenorItem.id,
+          label: tenorItem.title,
+          tag: tenorItem.tag,
+          bg: tenorItem.bg,
+          accent: tenorItem.accent,
+          emoji: tenorItem.emoji,
+          caption: tenorItem.caption,
+          anim: tenorItem.anim,
+        }
+      : {
+          id: 'gif-custom',
+          label: safeCaption || 'GIF',
+          tag: 'GIF',
+          bg: 'from-cyan-700 via-blue-700 to-indigo-800',
+          accent: '#38bdf8',
+          emoji: '🎞️',
+          caption: safeCaption || 'SHARED GIF',
+          anim: 'pulse' as const,
+        });
   const animClass =
     def.anim === 'bounce'
       ? 'animate-bounce'
@@ -299,7 +426,7 @@ export function AnimatedGifSticker({
           compact ? 'text-[10px]' : 'text-xs'
         }`}
       >
-        {caption || def.caption}
+        {safeCaption || def.caption}
       </span>
     </div>
   );
@@ -312,7 +439,7 @@ export function TenorGifPicker({
   onSelectGif: (gifId: string, label: string, gifUrl?: string) => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'tenor' | 'stickers' | 'link'>('tenor');
+  const [tab, setTab] = useState<'tenor' | 'stickers' | 'link'>('stickers');
   const [category, setCategory] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [pasteUrl, setPasteUrl] = useState('');
@@ -459,15 +586,7 @@ export function TenorGifPicker({
                 onClick={() => onSelectGif(g.id, g.title, g.url)}
                 className="group relative overflow-hidden rounded-xl bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-cyan-400 transition-all text-left"
               >
-                <img
-                  src={g.previewUrl}
-                  alt={g.title}
-                  className="w-full h-24 object-cover group-hover:scale-105 transition-transform duration-200"
-                  loading="lazy"
-                />
-                <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-bold text-white uppercase tracking-wider">
-                  {g.tag}
-                </span>
+                <AnimatedGifSticker gifId={g.id} gifUrl={g.previewUrl} caption={g.caption} compact />
               </button>
             ))}
             {filteredTenor.length === 0 && (
