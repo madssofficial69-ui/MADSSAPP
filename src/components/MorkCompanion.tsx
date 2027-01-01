@@ -25,6 +25,8 @@ import {
   playTap,
 } from '../lib/sounds';
 import { speakClean, stopSpeech } from '../lib/speech';
+import { isCustomizationUnlocked, isAiCustomizationAttempt, CUSTOMIZATION_LOCKED_REPLY } from '../lib/customizationLock';
+import { generateClientAiReply } from '../lib/freeAiClient';
 import {
   getMorkBuddy,
   isValidMorkId,
@@ -129,7 +131,7 @@ export function MorkCompanion({
   onNavigateTab,
   onOpenFullGuide,
 }: MorkCompanionProps) {
-  const { profile, privateData, isAdmin, purchaseShopItem, equipCosmetic } = useAuth();
+  const { profile, privateData, isAdmin, hasUnlimitedCoins, purchaseShopItem, equipCosmetic } = useAuth();
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [feeling, setFeeling] = useState<MorkFeeling>('idle');
@@ -182,7 +184,7 @@ export function MorkCompanion({
 
   const unlockedSet = useMemo(() => new Set(privateData?.unlockedItems ?? []), [privateData?.unlockedItems]);
   const isBuddyUnlocked = (id: MorkBuddyId) =>
-    id === 'neko' || isAdmin || unlockedSet.has(`mork-${id}`) || profile?.equippedMork === id;
+    id === 'neko' || hasUnlimitedCoins || unlockedSet.has(`mork-${id}`) || profile?.equippedMork === id;
 
   // Keep selectedBuddy aligned with valid cloud profile skin when profile loads
   useEffect(() => {
@@ -321,6 +323,15 @@ export function MorkCompanion({
     const userMsg: BuddyChatMsg = { id: `u-${Date.now()}`, role: 'user', text: clean };
     const nextHistory = [...messages.slice(-7), userMsg];
     setMessages(nextHistory);
+
+    const unlocked = isCustomizationUnlocked();
+    if (!unlocked && isAiCustomizationAttempt(clean)) {
+      setMessages((prev) => [...prev.slice(-11), { id: `b-${Date.now()}`, role: 'bot', text: CUSTOMIZATION_LOCKED_REPLY }]);
+      setBusy(false);
+      setFeeling('idle');
+      return;
+    }
+
     try {
       const res = await fetch('/api/ai/assistant', {
         method: 'POST',
@@ -331,23 +342,36 @@ export function MorkCompanion({
           length: 'short',
           persona: 'bestie',
           subject: activeTab === 'lab' ? 'Science' : 'General',
+          customizerUnlocked: unlocked,
           messages: nextHistory.map((m) => ({
-            role: m.role === 'user' ? 'user' : 'model',
+            role: m.role === 'user' ? 'user' : 'assistant',
             text: m.text,
           })),
         }),
       });
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('application/json')) {
+        const localAnswer = generateClientAiReply(clean, { buddyName: activeBuddy.name });
+        setMessages((prev) => [...prev.slice(-11), { id: `b-${Date.now()}`, role: 'bot', text: localAnswer }]);
+        playMorkGiggle();
+        showReaction('happy', 1800);
+        return;
+      }
       const data = (await res.json()) as { reply?: string; error?: string };
-      const answer = data.reply?.trim() || data.error || "I'm right here! Try asking again in a second.";
+      const answer =
+        data.reply?.trim() ||
+        generateClientAiReply(clean, { buddyName: activeBuddy.name });
       setMessages((prev) => [...prev.slice(-11), { id: `b-${Date.now()}`, role: 'bot', text: answer }]);
       playMorkGiggle();
       showReaction('happy', 1800);
     } catch {
+      const fallbackAnswer = generateClientAiReply(clean, { buddyName: activeBuddy.name });
       setMessages((prev) => [
         ...prev.slice(-11),
-        { id: `b-${Date.now()}`, role: 'bot', text: "I couldn't reach the cloud right now — try again in a second!" },
+        { id: `b-${Date.now()}`, role: 'bot', text: fallbackAnswer },
       ]);
-      setFeeling('idle');
+      playMorkGiggle();
+      showReaction('happy', 1800);
     } finally {
       setBusy(false);
     }
@@ -737,7 +761,7 @@ export function MorkCompanion({
             (() => {
               const previewUnlocked = isBuddyUnlocked(previewDef.id);
               const previewActive = effectiveBuddyId === previewDef.id;
-              const previewCanAfford = isAdmin || (profile?.coins ?? 0) >= previewDef.price;
+              const previewCanAfford = hasUnlimitedCoins || (profile?.coins ?? 0) >= previewDef.price;
 
               return (
                 <div className="p-3 space-y-2.5">
@@ -927,7 +951,7 @@ export function MorkCompanion({
                               </span>
                             ) : (
                               <span className="rounded-full bg-amber-400/25 text-amber-800 dark:text-amber-200 px-1.5 py-0.5 text-[8.5px] font-extrabold">
-                                {isAdmin ? '∞' : b.price}
+                                {hasUnlimitedCoins ? '∞' : b.price}
                               </span>
                             )}
                           </div>

@@ -106,6 +106,7 @@ export interface UserPrivate {
   blurPreviews?: boolean;
   blurOnInactiveTab?: boolean;
   autoDeleteChats?: 'off' | '24h' | '7d';
+  e2eeKeyBackup?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }

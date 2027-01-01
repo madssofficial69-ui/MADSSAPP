@@ -1,32 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Volume2 } from 'lucide-react';
-import {
-  isSoundEnabled,
-  playFunkyIntro,
-  subscribeIntroBlocked,
-  unlockAudio,
-} from '../lib/sounds';
+import { playFunkyIntro, unlockAudio } from '../lib/sounds';
 
 export const APP_LOGO_SRC = '/brand/madssapp-logo.png';
 const BRAND_NAME = 'MADSSAPP';
 
 export function SplashScreen() {
-  const [tapHint, setTapHint] = useState(false);
-
   useEffect(() => {
-    const unsub = subscribeIntroBlocked((blocked) => {
-      setTapHint(blocked && isSoundEnabled());
-    });
-    playFunkyIntro();
-    return unsub;
-  }, []);
-
-  const handleTapSound = () => {
     unlockAudio();
     playFunkyIntro(true);
-    setTapHint(false);
-  };
+    const retryTimer = window.setTimeout(() => {
+      playFunkyIntro();
+    }, 260);
+    return () => window.clearTimeout(retryTimer);
+  }, []);
 
   return (
     <motion.div
@@ -34,8 +21,7 @@ export function SplashScreen() {
       initial={{ opacity: 1 }}
       exit={{ opacity: 0, scale: 1.015 }}
       transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-      onClick={handleTapSound}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#050814] text-white select-none cursor-pointer"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#050814] text-white select-none"
       role="status"
       aria-label="Opening MADSSAPP"
     >
@@ -74,13 +60,6 @@ export function SplashScreen() {
         <div className="mt-5 w-28 h-[2px] rounded-full bg-white/12 overflow-hidden">
           <div className="h-full w-full origin-left rounded-full bg-gradient-to-r from-sky-300 via-white to-teal-300 madss-anim-progress" />
         </div>
-
-        {tapHint && (
-          <div className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-white/8 border border-white/15 px-3 py-1 text-[10px] font-medium text-white/75">
-            <Volume2 className="h-3 w-3" />
-            Tap for chime
-          </div>
-        )}
       </div>
     </motion.div>
   );

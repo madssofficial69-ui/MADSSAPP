@@ -62,6 +62,8 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { QUIZ_GRADES, QUIZ_SUBJECTS } from '../lib/quizBank';
 import { playSend, playTap, playVictory } from '../lib/sounds';
 import { getTodayDateKey } from '../lib/types';
+import { CUSTOMIZATION_LOCKED_REPLY, isAiCustomizationAttempt, isCustomizationUnlocked } from '../lib/customizationLock';
+import { generateClientAiReply, generateClientSvgArtwork, generateClientVideoStoryboard } from '../lib/freeAiClient';
 
 interface SourceLink {
   url: string;
@@ -554,6 +556,7 @@ export function AiBuddyScreen({
   const [narratingVidId, setNarratingVidId] = useState<string | null>(null);
 
   const sessionIdRef = useRef<string | undefined>(undefined);
+  const chatListRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -692,18 +695,21 @@ export function AiBuddyScreen({
 
   useEffect(() => {
     fetch('/api/ai/status')
-      .then((r) => r.json())
+      .then((r) => {
+        const ct = r.headers.get('content-type') || '';
+        return ct.includes('application/json') ? r.json() : { mode: 'builtin' };
+      })
       .then((d) => {
         if (d?.mode === 'gemini' || d?.mode === 'builtin') {
           setEngineMode(d.mode);
         }
       })
-      .catch(() => {});
+      .catch(() => setEngineMode('builtin'));
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'chat') {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (activeTab === 'chat' && messages.length > 1 && chatListRef.current) {
+      chatListRef.current.scrollTop = chatListRef.current.scrollHeight;
     }
   }, [messages.length, busy, activeTab]);
 
@@ -822,8 +828,25 @@ export function AiBuddyScreen({
     setBusy(true);
     playSend();
 
+    const unlocked = isCustomizationUnlocked();
+    if (!unlocked && isAiCustomizationAttempt(text)) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === replyId ? { ...m, text: CUSTOMIZATION_LOCKED_REPLY, engine: 'builtin' } : m))
+      );
+      setBusy(false);
+      return;
+    }
+
     const controller = new AbortController();
     abortRef.current = controller;
+
+    const applyClientFallback = () => {
+      const localReply = generateClientAiReply(text, { buddyName: 'Mork' });
+      setEngineMode('builtin');
+      setMessages((prev) =>
+        prev.map((m) => (m.id === replyId ? { ...m, text: localReply, engine: 'builtin' } : m))
+      );
+    };
 
     try {
       const payloadMsgs = nextHistory
@@ -847,19 +870,32 @@ export function AiBuddyScreen({
           modelPref,
           length: answerLength,
           outputLang,
+          customizerUnlocked: unlocked,
           image: currentImg ? { mimeType: currentImg.mimeType, data: currentImg.data } : undefined,
           stream: true,
         }),
       });
 
       const contentType = resp.headers.get('content-type') || '';
+      if (resp.ok && contentType.includes('application/json')) {
+        const json = (await resp.json().catch(() => ({}))) as { reply?: string; engine?: 'gemini' | 'builtin'; sources?: SourceLink[] };
+        if (json.reply) {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === replyId ? { ...m, text: json.reply!, engine: json.engine || 'builtin', sources: json.sources } : m))
+          );
+          return;
+        }
+      }
       if (!resp.ok || !contentType.includes('text/event-stream')) {
-        const errData = await resp.json().catch(() => ({}));
-        throw new Error(errData.error || 'Unable to reach Mork right now.');
+        applyClientFallback();
+        return;
       }
 
       const reader = resp.body?.getReader();
-      if (!reader) throw new Error('Streaming unavailable in this browser.');
+      if (!reader) {
+        applyClientFallback();
+        return;
+      }
       const decoder = new TextDecoder();
       let buffer = '';
       let accText = '';
@@ -898,13 +934,7 @@ export function AiBuddyScreen({
       }
 
       if (!accText.trim()) {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === replyId
-              ? { ...m, text: 'Oops, I went quiet there for a sec! Mind sending that again?', error: true }
-              : m
-          )
-        );
+        applyClientFallback();
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -912,17 +942,7 @@ export function AiBuddyScreen({
           prev.map((m) => (m.id === replyId && !m.text ? { ...m, text: 'Stopped.' } : m))
         );
       } else {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === replyId
-              ? {
-                  ...m,
-                  text: err instanceof Error ? err.message : 'Something went wrong talking to Mork.',
-                  error: true,
-                }
-              : m
-          )
-        );
+        applyClientFallback();
       }
     } finally {
       abortRef.current = null;
@@ -942,24 +962,46 @@ export function AiBuddyScreen({
     setImgBusy(true);
     playTap();
     try {
-      const resp = await fetch('/api/ai/generate-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, style: imgStyle, aspectRatio: imgRatio }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.svg) {
-        throw new Error(data.error || 'Could not generate that artwork right now.');
+      let svgCode = '';
+      let artTitle = prompt.slice(0, 32);
+      let artCaption = prompt;
+      let artStyle = imgStyle;
+      let artEngine: 'gemini' | 'builtin' = 'builtin';
+
+      try {
+        const resp = await fetch('/api/ai/generate-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt, style: imgStyle, aspectRatio: imgRatio }),
+        });
+        const ct = resp.headers.get('content-type') || '';
+        const data = ct.includes('application/json') ? await resp.json().catch(() => ({})) : {};
+        if (resp.ok && data?.svg) {
+          svgCode = String(data.svg);
+          artTitle = String(data.title || artTitle);
+          artCaption = String(data.caption || artCaption);
+          artStyle = (data.style as any) || artStyle;
+          artEngine = data.engine === 'gemini' ? 'gemini' : 'builtin';
+        }
+      } catch {
+        // use local free SVG fallback below
       }
+
+      if (!svgCode) {
+        const localArt = generateClientSvgArtwork(prompt, imgStyle, imgRatio);
+        svgCode = decodeURIComponent(localArt.imageUrl.replace(/^data:image\/svg\+xml;charset=utf-8,/, ''));
+        artCaption = localArt.caption;
+      }
+
       const nextItem: GeneratedImageItem = {
         id: `img_${Date.now()}`,
-        title: String(data.title || prompt.slice(0, 32)),
-        caption: String(data.caption || prompt),
-        style: String(data.style || imgStyle),
+        title: artTitle,
+        caption: artCaption,
+        style: artStyle,
         aspectRatio: imgRatio,
-        svg: String(data.svg),
-        safeUrl: svgToSafeDataUrl(String(data.svg)),
-        engine: data.engine === 'gemini' ? 'gemini' : 'builtin',
+        svg: svgCode,
+        safeUrl: svgToSafeDataUrl(svgCode),
+        engine: artEngine,
       };
       setGeneratedImages((prev) => [nextItem, ...prev]);
       setImgPrompt('');
@@ -994,20 +1036,37 @@ export function AiBuddyScreen({
     setVidProgress(5);
     playTap();
     try {
-      const resp = await fetch('/api/ai/generate-video', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, style: vidStyle, aspectRatio: vidRatio }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !Array.isArray(data?.scenes) || data.scenes.length === 0) {
-        throw new Error(data.error || 'Could not create that video right now.');
+      let planData: { title?: string; style?: string; scenes?: GeneratedVideoPlan['scenes']; engine?: 'gemini' | 'builtin' } = {};
+      try {
+        const resp = await fetch('/api/ai/generate-video', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt, style: vidStyle, aspectRatio: vidRatio }),
+        });
+        const ct = resp.headers.get('content-type') || '';
+        const data = ct.includes('application/json') ? await resp.json().catch(() => ({})) : {};
+        if (resp.ok && Array.isArray(data?.scenes) && data.scenes.length > 0) {
+          planData = data;
+        }
+      } catch {
+        // use local free storyboard fallback below
       }
+
+      if (!Array.isArray(planData.scenes) || planData.scenes.length === 0) {
+        const localBoard = generateClientVideoStoryboard(prompt, vidStyle);
+        planData = {
+          title: localBoard.title,
+          style: localBoard.style,
+          scenes: localBoard.scenes,
+          engine: 'builtin',
+        };
+      }
+
       const plan: GeneratedVideoPlan = {
-        title: String(data.title || prompt.slice(0, 40)),
-        style: String(data.style || vidStyle),
+        title: String(planData.title || prompt.slice(0, 40)),
+        style: String(planData.style || vidStyle),
         aspectRatio: vidRatio,
-        scenes: data.scenes,
+        scenes: planData.scenes!,
       };
       const rendered = await renderStoryboardToWebm(plan, (pct) => setVidProgress(pct));
       videoBlobUrlsRef.current.push(rendered.blobUrl);
@@ -1017,7 +1076,7 @@ export function AiBuddyScreen({
         plan,
         blobUrl: rendered.blobUrl,
         durationSec: rendered.durationSec,
-        engine: data.engine === 'gemini' ? 'gemini' : 'builtin',
+        engine: planData.engine === 'gemini' ? 'gemini' : 'builtin',
       };
       setGeneratedVideos((prev) => [nextVideo, ...prev]);
       setVidPrompt('');
@@ -1428,7 +1487,7 @@ export function AiBuddyScreen({
           </div>
 
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/70 dark:bg-slate-950/60">
+          <div ref={chatListRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/70 dark:bg-slate-950/60">
             {messages.map((m) => (
               <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div
@@ -2270,8 +2329,8 @@ export function AiBuddyScreen({
 
       {/* Mork History Modal */}
       {historyOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="max-w-lg w-full max-h-[82vh] rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-3 shadow-2xl">
+        <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-950/60 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4">
+          <div className="my-auto max-w-lg w-full max-h-[calc(100dvh-2rem)] rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 flex flex-col gap-3 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-base font-extrabold flex items-center gap-2">
                 <History className="h-4 w-4 text-indigo-600 dark:text-teal-400" />

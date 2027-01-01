@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, CheckCheck, Lightbulb, Trash2, X } from 'lucide-react';
+import { Bell, CheckCheck, Lightbulb, ShieldAlert, Trash2, X } from 'lucide-react';
 import {
   collection,
   deleteDoc,
@@ -11,16 +11,12 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
+import { OWNER_ADMIN_EMAIL } from '../lib/rewards';
 import { playReceive, playTap } from '../lib/sounds';
+import type { SafetyReport } from '../lib/types';
 import type { SuggestionDoc, SuggestionStatus } from './SuggestionsPanel';
 
-const SUGGESTION_RECIPIENT_EMAILS = new Set([
-  'samplayz356@gmail.com',
-  'samplay356@gmail.com',
-  'madssofficial69@gmail.com',
-]);
-
-const READ_STORAGE_KEY = 'madss_admin_notif_read_ids_v1';
+const READ_STORAGE_KEY = 'madss_owner_notif_read_ids_v2';
 
 const CATEGORY_META: Record<string, { label: string; emoji: string; cls: string }> = {
   feature: { label: 'Feature', emoji: '✨', cls: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-400/40' },
@@ -37,6 +33,10 @@ const STATUS_BADGE: Record<SuggestionStatus, string> = {
   done: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
 };
 
+type UnifiedToast =
+  | { kind: 'report'; id: string; title: string; subtitle: string; body: string }
+  | { kind: 'suggestion'; id: string; title: string; subtitle: string; body: string };
+
 function formatTimeAgo(ts: unknown): string {
   const ms = (ts as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
   if (!ms) return 'just now';
@@ -51,12 +51,15 @@ function formatTimeAgo(ts: unknown): string {
 }
 
 export function AdminNotificationsBell({ compact = false }: { compact?: boolean }) {
-  const { firebaseUser, isAdmin } = useAuth();
-  const email = (firebaseUser?.email ?? '').toLowerCase();
-  const canReceive = isAdmin || SUGGESTION_RECIPIENT_EMAILS.has(email);
+  const { firebaseUser, profile, privateData, isSuperAdmin } = useAuth();
+  const email = (firebaseUser?.email || privateData?.email || '').trim().toLowerCase();
+  const canReceive = isSuperAdmin || email === OWNER_ADMIN_EMAIL;
+  const classId = profile?.classId ?? '';
 
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<SuggestionDoc[]>([]);
+  const [filterTab, setFilterTab] = useState<'all' | 'reports' | 'suggestions'>('all');
+  const [suggestions, setSuggestions] = useState<SuggestionDoc[]>([]);
+  const [reports, setReports] = useState<SafetyReport[]>([]);
   const [readIds, setReadIds] = useState<string[]>(() => {
     try {
       const raw = window.localStorage.getItem(READ_STORAGE_KEY);
@@ -66,12 +69,13 @@ export function AdminNotificationsBell({ compact = false }: { compact?: boolean 
       return [];
     }
   });
-  const [liveToast, setLiveToast] = useState<SuggestionDoc | null>(null);
-  const seenRef = useRef<Set<string> | null>(null);
+  const [liveToast, setLiveToast] = useState<UnifiedToast | null>(null);
+  const seenSugRef = useRef<Set<string> | null>(null);
+  const seenRepRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
     if (!canReceive) {
-      setItems([]);
+      setSuggestions([]);
       return;
     }
     const q = query(collection(db, 'suggestions'), limit(40));
@@ -84,18 +88,25 @@ export function AdminNotificationsBell({ compact = false }: { compact?: boolean 
           const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
           return tb - ta;
         });
-        if (seenRef.current !== null) {
-          const brandNew = rows.find((r) => !seenRef.current!.has(r.id) && r.status === 'open');
+        if (seenSugRef.current !== null) {
+          const brandNew = rows.find((r) => !seenSugRef.current!.has(r.id) && r.status === 'open');
           if (brandNew) {
             playReceive();
-            setLiveToast(brandNew);
+            const toastKey = `sug_${brandNew.id}`;
+            setLiveToast({
+              kind: 'suggestion',
+              id: toastKey,
+              title: `New Suggestion · ${brandNew.authorName}`,
+              subtitle: brandNew.title,
+              body: brandNew.message,
+            });
             window.setTimeout(() => {
-              setLiveToast((curr) => (curr?.id === brandNew.id ? null : curr));
-            }, 6000);
+              setLiveToast((curr) => (curr?.id === toastKey ? null : curr));
+            }, 6500);
           }
         }
-        seenRef.current = new Set(rows.map((r) => r.id));
-        setItems(rows);
+        seenSugRef.current = new Set(rows.map((r) => r.id));
+        setSuggestions(rows);
       },
       () => {
         // Ignore listener errors gracefully if rules aren't synced yet
@@ -104,14 +115,69 @@ export function AdminNotificationsBell({ compact = false }: { compact?: boolean 
     return unsub;
   }, [canReceive]);
 
+  useEffect(() => {
+    if (!canReceive || !classId) {
+      setReports([]);
+      return;
+    }
+    const q = query(collection(db, 'classes', classId, 'reports'), limit(60));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const rows = snap.docs.map((d) => d.data() as SafetyReport);
+        rows.sort((a, b) => {
+          const ta = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
+          const tb = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
+          return tb - ta;
+        });
+        if (seenRepRef.current !== null) {
+          const brandNew = rows.find((r) => !seenRepRef.current!.has(r.id) && r.status === 'open');
+          if (brandNew) {
+            playReceive();
+            const toastKey = `rep_${brandNew.id}`;
+            setLiveToast({
+              kind: 'report',
+              id: toastKey,
+              title: `🚨 User Report (${brandNew.reason})`,
+              subtitle: `Target UID: ${brandNew.targetUserId.slice(0, 14)}`,
+              body: brandNew.details || 'Submitted by a member for immediate owner review.',
+            });
+            window.setTimeout(() => {
+              setLiveToast((curr) => (curr?.id === toastKey ? null : curr));
+            }, 8000);
+          }
+        }
+        seenRepRef.current = new Set(rows.map((r) => r.id));
+        setReports(rows);
+      },
+      () => {
+        // Ignore listener errors gracefully
+      }
+    );
+    return unsub;
+  }, [canReceive, classId]);
+
   const readSet = useMemo(() => new Set(readIds), [readIds]);
-  const unreadCount = useMemo(
-    () => items.filter((i) => i.status === 'open' && !readSet.has(i.id)).length,
-    [items, readSet]
+  const allNotificationKeys = useMemo(
+    () => [
+      ...reports.map((r) => `rep_${r.id}`),
+      ...suggestions.map((s) => `sug_${s.id}`),
+    ],
+    [reports, suggestions]
   );
 
+  const unreadReportCount = useMemo(
+    () => reports.filter((r) => r.status === 'open' && !readSet.has(`rep_${r.id}`)).length,
+    [reports, readSet]
+  );
+  const unreadSugCount = useMemo(
+    () => suggestions.filter((s) => s.status === 'open' && !readSet.has(`sug_${s.id}`)).length,
+    [suggestions, readSet]
+  );
+  const unreadCount = unreadReportCount + unreadSugCount;
+
   const persistRead = (ids: string[]) => {
-    const trimmed = Array.from(new Set(ids)).slice(-120);
+    const trimmed = Array.from(new Set(ids)).slice(-200);
     setReadIds(trimmed);
     try {
       window.localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(trimmed));
@@ -122,20 +188,41 @@ export function AdminNotificationsBell({ compact = false }: { compact?: boolean 
 
   const handleMarkAllRead = () => {
     playTap();
-    persistRead([...readIds, ...items.map((i) => i.id)]);
+    persistRead([...readIds, ...allNotificationKeys]);
+  };
+
+  const handleMarkReportReviewed = async (reportId: string) => {
+    if (!classId) return;
+    playTap();
+    try {
+      await updateDoc(doc(db, 'classes', classId, 'reports', reportId), { status: 'reviewed' });
+      persistRead([...readIds, `rep_${reportId}`]);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeleteReport = async (reportId: string) => {
+    if (!classId) return;
+    playTap();
+    try {
+      await deleteDoc(doc(db, 'classes', classId, 'reports', reportId));
+    } catch {
+      // ignore
+    }
   };
 
   const handleStatusChange = async (id: string, status: SuggestionStatus) => {
     playTap();
     try {
       await updateDoc(doc(db, 'suggestions', id), { status });
-      persistRead([...readIds, id]);
+      persistRead([...readIds, `sug_${id}`]);
     } catch {
       // ignore
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDeleteSuggestion = async (id: string) => {
     playTap();
     try {
       await deleteDoc(doc(db, 'suggestions', id));
@@ -153,11 +240,11 @@ export function AdminNotificationsBell({ compact = false }: { compact?: boolean 
         onClick={() => {
           playTap();
           setOpen(true);
-          if (items.length > 0) {
-            persistRead([...readIds, ...items.map((i) => i.id)]);
+          if (allNotificationKeys.length > 0) {
+            persistRead([...readIds, ...allNotificationKeys]);
           }
         }}
-        aria-label="Open suggestion notifications"
+        aria-label="Open owner report and suggestion notifications"
         className={
           compact
             ? 'relative min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -165,8 +252,8 @@ export function AdminNotificationsBell({ compact = false }: { compact?: boolean 
         }
       >
         <span className="inline-flex items-center gap-1.5">
-          <Bell className={`${compact ? 'h-4 w-4' : 'h-3.5 w-3.5'} ${unreadCount > 0 ? 'text-amber-500' : 'text-slate-500 dark:text-slate-400'}`} />
-          {!compact && <span>Notifications</span>}
+          <Bell className={`${compact ? 'h-4 w-4' : 'h-3.5 w-3.5'} ${unreadCount > 0 ? 'text-rose-500 animate-pulse' : 'text-slate-500 dark:text-slate-400'}`} />
+          {!compact && <span>Reports &amp; Alerts</span>}
         </span>
         {unreadCount > 0 && (
           <span
@@ -179,55 +266,74 @@ export function AdminNotificationsBell({ compact = false }: { compact?: boolean 
         )}
       </button>
 
-      {/* Live Toast Notification when a new suggestion arrives */}
+      {/* Live Toast Notification when a user report or suggestion arrives */}
       {liveToast && !open && (
         <button
           type="button"
           onClick={() => {
             setLiveToast(null);
+            setFilterTab(liveToast.kind === 'report' ? 'reports' : 'suggestions');
             setOpen(true);
           }}
-          className="fixed top-4 right-4 z-[120] w-[min(340px,calc(100vw-32px))] rounded-2xl bg-slate-900 text-white border border-amber-400/60 shadow-2xl p-3.5 text-left flex items-start gap-3 hover:border-amber-300 transition-colors"
+          className={`fixed top-4 right-4 z-[120] w-[min(350px,calc(100vw-32px))] rounded-2xl bg-slate-900 text-white shadow-2xl p-3.5 text-left flex items-start gap-3 transition-colors border ${
+            liveToast.kind === 'report'
+              ? 'border-rose-500/80 hover:border-rose-400'
+              : 'border-amber-400/60 hover:border-amber-300'
+          }`}
         >
-          <div className="h-9 w-9 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 flex items-center justify-center shrink-0">
-            <Lightbulb className="h-4 w-4" />
+          <div
+            className={`h-9 w-9 rounded-xl border flex items-center justify-center shrink-0 ${
+              liveToast.kind === 'report'
+                ? 'bg-rose-500/20 border-rose-400/60 text-rose-300'
+                : 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+            }`}
+          >
+            {liveToast.kind === 'report' ? (
+              <ShieldAlert className="h-4 w-4" />
+            ) : (
+              <Lightbulb className="h-4 w-4" />
+            )}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
-              New Suggestion · {liveToast.authorName}
+            <p
+              className={`text-[10px] font-extrabold uppercase tracking-wider ${
+                liveToast.kind === 'report' ? 'text-rose-300' : 'text-amber-300'
+              }`}
+            >
+              {liveToast.title}
             </p>
-            <p className="text-xs font-bold truncate">{liveToast.title}</p>
-            <p className="text-[11px] text-slate-300 line-clamp-2">{liveToast.message}</p>
+            <p className="text-xs font-bold truncate">{liveToast.subtitle}</p>
+            <p className="text-[11px] text-slate-300 line-clamp-2">{liveToast.body}</p>
           </div>
         </button>
       )}
 
-      {/* Notification Center Modal */}
+      {/* Owner Notification Center Modal */}
       {open && (
         <div
-          className="fixed inset-0 z-[130] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[130] overflow-y-auto overscroll-contain bg-slate-950/60 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4"
           onClick={() => setOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[82vh] flex flex-col rounded-3xl bg-white dark:bg-[#0d1424] border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
+            className="my-auto w-full max-w-lg max-h-[calc(100dvh-2rem)] flex flex-col rounded-3xl bg-white dark:bg-[#0d1424] border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
           >
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shrink-0">
+                <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-rose-500 to-amber-500 text-white flex items-center justify-center shrink-0">
                   <Bell className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
                   <h2 className="font-display text-base font-extrabold text-slate-900 dark:text-white truncate">
-                    Suggestion Notifications
+                    Owner Alert Inbox
                   </h2>
                   <p className="text-[11px] text-slate-500 truncate">
-                    Direct inbox for app ideas &amp; bug reports ({items.length})
+                    All user reports &amp; suggestions for {OWNER_ADMIN_EMAIL}
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                {items.length > 0 && (
+                {allNotificationKeys.length > 0 && (
                   <button
                     type="button"
                     onClick={handleMarkAllRead}
@@ -247,19 +353,90 @@ export function AdminNotificationsBell({ compact = false }: { compact?: boolean 
               </div>
             </div>
 
+            <div className="px-4 pt-3 flex items-center gap-1.5">
+              {[
+                { id: 'all' as const, label: `All (${reports.length + suggestions.length})` },
+                { id: 'reports' as const, label: `Reports (${reports.length})` },
+                { id: 'suggestions' as const, label: `Suggestions (${suggestions.length})` },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setFilterTab(t.id)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition ${
+                    filterTab === t.id
+                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {items.length === 0 ? (
-                <div className="py-12 text-center space-y-2">
-                  <div className="h-12 w-12 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center">
-                    <Lightbulb className="h-6 w-6" />
+              {filterTab !== 'suggestions' &&
+                reports.map((rep) => (
+                  <div
+                    key={`rep-${rep.id}`}
+                    className="rounded-2xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-800/70 p-3.5 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded-lg border border-rose-400/50 bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[10px] font-bold inline-flex items-center gap-1">
+                            <ShieldAlert className="h-3 w-3" /> User Report
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold capitalize ${
+                              rep.status === 'open'
+                                ? 'bg-rose-600 text-white'
+                                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            }`}
+                          >
+                            {rep.status}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            {formatTimeAgo(rep.createdAt)}
+                          </span>
+                        </div>
+                        <p className="text-sm font-extrabold text-slate-900 dark:text-white capitalize">
+                          Reason: {rep.reason}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteReport(rep.id)}
+                        aria-label="Delete report"
+                        className="h-7 w-7 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center shrink-0"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <p className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                      Target UID: {rep.targetUserId} · Reporter UID: {rep.reporterId}
+                    </p>
+                    {rep.details && (
+                      <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
+                        {rep.details}
+                      </p>
+                    )}
+                    {rep.status === 'open' && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleMarkReportReviewed(rep.id)}
+                          className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold"
+                        >
+                          Mark Reviewed
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No suggestions yet</p>
-                  <p className="text-xs text-slate-500">
-                    When anyone submits an idea in Settings → Suggestions, it arrives here instantly.
-                  </p>
-                </div>
-              ) : (
-                items.map((item) => {
+                ))}
+
+              {filterTab !== 'reports' &&
+                suggestions.map((item) => {
                   const cat = CATEGORY_META[item.category] ?? CATEGORY_META.other;
                   return (
                     <div
@@ -283,7 +460,7 @@ export function AdminNotificationsBell({ compact = false }: { compact?: boolean 
                         </div>
                         <button
                           type="button"
-                          onClick={() => void handleDelete(item.id)}
+                          onClick={() => void handleDeleteSuggestion(item.id)}
                           aria-label="Delete suggestion"
                           className="h-7 w-7 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center shrink-0"
                         >
@@ -311,7 +488,20 @@ export function AdminNotificationsBell({ compact = false }: { compact?: boolean 
                       </div>
                     </div>
                   );
-                })
+                })}
+
+              {((filterTab === 'all' && reports.length === 0 && suggestions.length === 0) ||
+                (filterTab === 'reports' && reports.length === 0) ||
+                (filterTab === 'suggestions' && suggestions.length === 0)) && (
+                <div className="py-12 text-center space-y-2">
+                  <div className="h-12 w-12 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center">
+                    <Bell className="h-6 w-6" />
+                  </div>
+                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">No alerts yet</p>
+                  <p className="text-xs text-slate-500">
+                    User safety reports and suggestions appear live here for {OWNER_ADMIN_EMAIL}.
+                  </p>
+                </div>
               )}
             </div>
           </div>

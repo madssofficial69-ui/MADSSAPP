@@ -44,28 +44,27 @@ service cloud.firestore {
     function isTeacher() {
       return hasUserDoc() && myUserData().role == 'teacher';
     }
+    function isVerifiedEmail() {
+      return isSignedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && ('email_verified' in request.auth.token && request.auth.token.email_verified == true);
+    }
     function isDeveloperAccount() {
-      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() in [
-        'madssofficial69@gmail.com',
-        'samplayz356@gmail.com',
-        'samplay356@gmail.com',
-        'prithvi15dec@gmail.com'
-      ];
+      return isVerifiedEmail() && request.auth.token.email.lower() == 'madssofficial69@gmail.com';
     }
     function isSuperAdminEmail() {
-      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() in [
-        'deepsaiofficial@gmail.com',
+      return isVerifiedEmail() && request.auth.token.email.lower() == 'madssofficial69@gmail.com';
+    }
+    function hasPerkEmail() {
+      return isVerifiedEmail() && request.auth.token.email.lower() in [
         'madssofficial69@gmail.com',
-        'samplayz356@gmail.com',
+        'deepsaiofficial@gmail.com',
         'samplay356@gmail.com'
       ];
     }
     function isSuggestionRecipient() {
-      return isSignedIn() && 'email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.lower() in [
-        'samplayz356@gmail.com',
-        'samplay356@gmail.com',
-        'madssofficial69@gmail.com'
-      ];
+      return isSuperAdminEmail();
     }
     function isAdmin() {
       return isSuperAdminEmail() || (hasUserDoc() && 'isAdmin' in myUserData() && myUserData().isAdmin == true);
@@ -218,7 +217,7 @@ service cloud.firestore {
           'uid', 'email', 'blockedUserIds', 'completedHomeworkIds',
           'savedPostIds', 'pinnedChatIds', 'starredMessageIds', 'chatWallpaper',
           'unlockedItems', 'quizHints', 'streakFreezes', 'xpBoostUntilMs',
-          'blurPreviews', 'blurOnInactiveTab', 'autoDeleteChats',
+          'blurPreviews', 'blurOnInactiveTab', 'autoDeleteChats', 'e2eeKeyBackup',
           'createdAt', 'updatedAt'
         ])
         && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
@@ -238,6 +237,7 @@ service cloud.firestore {
         && (!('blurPreviews' in data) || data.blurPreviews is bool)
         && (!('blurOnInactiveTab' in data) || data.blurOnInactiveTab is bool)
         && (!('autoDeleteChats' in data) || data.autoDeleteChats in ['off', '24h', '7d'])
+        && (!('e2eeKeyBackup' in data) || (data.e2eeKeyBackup is string && data.e2eeKeyBackup.size() <= 4000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -813,7 +813,7 @@ service cloud.firestore {
                       'equippedFrame', 'equippedBadge', 'equippedEntry', 'equippedMork', 'bannerId', 'updatedAt'
                     ])
                     && (
-                      isAdmin() || (
+                      isAdmin() || hasPerkEmail() || (
                         incoming().xp >= existing().xp && incoming().xp <= existing().xp + 250 && incoming().xp <= 999999999
                         && incoming().coins >= 0 && incoming().coins <= existing().coins + 120 && incoming().coins <= 999999999
                         && incoming().level >= existing().level && incoming().level <= existing().level + 5 && incoming().level <= 500
@@ -822,18 +822,6 @@ service cloud.firestore {
                     )
                   )
                 )
-              ) ||
-              // Action 5: Verified teacher ban / unban (cannot ban self, developers, or admins)
-              (
-                isModerator()
-                && uid != request.auth.uid
-                && !('isDeveloper' in existing() && existing().isDeveloper == true)
-                && !('isAdmin' in existing() && existing().isAdmin == true)
-                && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true))
-                && incoming().role == existing().role
-                && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'banned', 'banReason', 'bannedBy', 'bannedAtMs', 'updatedAt'
-                ])
               ) ||
               // Action 6: Admin ban / unban ANY non-self user (only super-admins can ban other admins)
               (
@@ -946,7 +934,7 @@ service cloud.firestore {
           'blockedUserIds', 'completedHomeworkIds', 'savedPostIds',
           'pinnedChatIds', 'starredMessageIds', 'chatWallpaper',
           'unlockedItems', 'quizHints', 'streakFreezes', 'xpBoostUntilMs',
-          'blurPreviews', 'blurOnInactiveTab', 'autoDeleteChats', 'updatedAt'
+          'blurPreviews', 'blurOnInactiveTab', 'autoDeleteChats', 'e2eeKeyBackup', 'updatedAt'
         ]);
       allow delete: if isValidId(uid) && (
         isOwner(uid) ||
@@ -1046,17 +1034,6 @@ service cloud.firestore {
               )
             ) ||
             (
-              isModerator() && isClassMember(classId)
-              && uid != request.auth.uid
-              && !('isDeveloper' in existing() && existing().isDeveloper == true)
-              && !('isAdmin' in existing() && existing().isAdmin == true)
-              && (!('isDeveloper' in incoming()) || incoming().isDeveloper == ('isDeveloper' in existing() && existing().isDeveloper == true))
-              && incoming().role == existing().role
-              && incoming().diff(existing()).affectedKeys().hasOnly([
-                'banned', 'banReason', 'bannedBy', 'bannedAtMs'
-              ])
-            ) ||
-            (
               isAdmin() && isClassMember(classId)
               && uid != request.auth.uid
               && (!('isAdmin' in existing() && existing().isAdmin == true) || isSuperAdminEmail())
@@ -1072,8 +1049,7 @@ service cloud.firestore {
           );
         allow delete: if isValidId(uid) && (
           isOwner(uid) ||
-          (isAdmin() && uid != request.auth.uid && (resource == null || !('isAdmin' in existing() && existing().isAdmin == true))) ||
-          (isClassMember(classId) && isModerator() && uid != request.auth.uid)
+          (isAdmin() && uid != request.auth.uid && (resource == null || !('isAdmin' in existing() && existing().isAdmin == true)))
         );
       }
 
@@ -1386,25 +1362,29 @@ service cloud.firestore {
           && (existing().realAuthorId == request.auth.uid || isModerator());
       }
 
-      // Safety Reports (reporter + class teachers & developer admins only)
+      // Safety Reports (reporter + Owner madssofficial69@gmail.com & granted Admins read; Owner & Admins triage/delete)
       match /reports/{reportId} {
-        allow get: if isValidId(reportId) && isClassMember(classId)
-          && (existing().reporterId == request.auth.uid || isModerator());
-        allow list: if isClassMember(classId)
-          && (existing().reporterId == request.auth.uid || isModerator());
+        allow get: if isValidId(reportId) && (
+          isSuperAdminEmail() ||
+          isAdmin() ||
+          (isClassMember(classId) && (existing().reporterId == request.auth.uid || isModerator()))
+        );
+        allow list: if isSuperAdminEmail() || isAdmin() || (
+          isClassMember(classId) && (existing().reporterId == request.auth.uid || isModerator())
+        );
         allow create: if isValidId(reportId) && isClassMember(classId)
           && isValidReport(incoming(), classId, reportId)
           && incoming().reporterId == request.auth.uid
           && incoming().status == 'open'
           && incoming().createdAt == request.time;
-        allow update: if isValidId(reportId) && isClassMember(classId) && isModerator()
+        allow update: if isValidId(reportId) && (isSuperAdminEmail() || isAdmin())
           && isValidReport(incoming(), classId, reportId)
           && incoming().id == existing().id
           && incoming().classId == existing().classId
           && incoming().reporterId == existing().reporterId
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
-        allow delete: if isValidId(reportId) && isClassMember(classId) && isModerator();
+        allow delete: if isValidId(reportId) && (isSuperAdminEmail() || isAdmin());
       }
 
       // Instagram-style Follow Requests (sender + recipient, accepted connections readable by class members for counts)
@@ -1805,18 +1785,18 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // ---------- /bannedEmails/{emailHash} (Single-hash GET for login check; Admin managed) ----------
+    // ---------- /bannedEmails/{emailHash} (Single-hash GET for login check; Owner Super Admin managed) ----------
     match /bannedEmails/{emailHash} {
       allow get: if isSignedIn() && isValidId(emailHash);
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(emailHash)
+      allow list: if isSuperAdminEmail();
+      allow create: if isSuperAdminEmail() && isValidId(emailHash)
         && incoming().keys().hasAll(['reason', 'bannedBy', 'createdAt'])
         && incoming().keys().hasOnly(['reason', 'bannedBy', 'createdAt'])
         && incoming().reason is string && incoming().reason.size() <= 200
         && incoming().bannedBy is string && incoming().bannedBy.size() <= 40
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isAdmin() && isValidId(emailHash);
+      allow delete: if isSuperAdminEmail() && isValidId(emailHash);
     }
 
     // ---------- /appConfig/{docId} (Read for signed-in users; Admin managed) ----------
@@ -1843,11 +1823,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ---------- /suggestions/{sugId} (Anyone creates; Owner reads own; samplayz356@gmail.com, madssofficial69@gmail.com & Admins read/triage/delete) ----------
+    // ---------- /suggestions/{sugId} (Anyone creates; Owner reads own; madssofficial69@gmail.com reads/triages/deletes) ----------
     match /suggestions/{sugId} {
       allow get, list: if isSignedIn() && (
         isSuggestionRecipient() ||
-        isAdmin() ||
         existing().authorUid == request.auth.uid
       );
       allow create: if isSignedIn() && isNotBanned() && isValidId(sugId)
@@ -1861,10 +1840,10 @@ service cloud.firestore {
         && incoming().message is string && incoming().message.size() >= 1 && incoming().message.size() <= 600
         && incoming().status == 'open'
         && incoming().createdAt == request.time;
-      allow update: if isSignedIn() && isValidId(sugId) && (isSuggestionRecipient() || isAdmin())
+      allow update: if isSignedIn() && isValidId(sugId) && isSuggestionRecipient()
         && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
         && incoming().status in ['open', 'reviewed', 'planned', 'done'];
-      allow delete: if isSignedIn() && isValidId(sugId) && (isSuggestionRecipient() || isAdmin());
+      allow delete: if isSignedIn() && isValidId(sugId) && isSuggestionRecipient();
     }
 
     function isValidWorldRoom(roomId) {

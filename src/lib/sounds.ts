@@ -858,6 +858,10 @@ export function playErrorSoft() {
   tone(ctx, 290, 0.09, 'triangle', 0.18, 0, 130);
 }
 
+export function playError() {
+  playErrorSoft();
+}
+
 // 13. Coin pickup (pack-distinct!)
 export function playCoin() {
   const ctx = readyCtx();
@@ -985,7 +989,85 @@ export function playWheelTick() {
   noise(ctx, 0.015, 0.22, 0, 'bandpass', 1900, 850, 4.5);
 }
 
-// 21. Launch intro chime
+// 21. Launch intro chime (with automatic HTMLAudio WAV fallback)
+let cachedIntroWavUrl: string | null = null;
+
+function getIntroWavUrl(): string | null {
+  if (cachedIntroWavUrl) return cachedIntroWavUrl;
+  if (typeof window === 'undefined' || typeof Blob === 'undefined' || !URL?.createObjectURL) {
+    return null;
+  }
+  try {
+    const sampleRate = 22050;
+    const durationSec = 1.15;
+    const numSamples = Math.floor(sampleRate * durationSec);
+    const buffer = new ArrayBuffer(44 + numSamples * 2);
+    const view = new DataView(buffer);
+    const writeStr = (offset: number, s: string) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + numSamples * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, numSamples * 2, true);
+
+    const notes = [
+      { f: 130.81, start: 0.0, dur: 0.72, amp: 0.22 },
+      { f: 261.63, start: 0.02, dur: 0.86, amp: 0.2 },
+      { f: 392.0, start: 0.11, dur: 0.82, amp: 0.18 },
+      { f: 523.25, start: 0.21, dur: 0.85, amp: 0.22 },
+      { f: 1046.5, start: 0.32, dur: 0.65, amp: 0.12 },
+    ];
+    for (let i = 0; i < numSamples; i++) {
+      const t = i / sampleRate;
+      let sample = 0;
+      for (const n of notes) {
+        if (t >= n.start && t <= n.start + n.dur) {
+          const lt = t - n.start;
+          const env = Math.min(1, lt / 0.025) * Math.exp(-lt * 3.4);
+          sample += Math.sin(2 * Math.PI * n.f * lt) * n.amp * env;
+        }
+      }
+      const clamped = Math.max(-0.92, Math.min(0.92, sample));
+      view.setInt16(44 + i * 2, Math.round(clamped * 32767), true);
+    }
+    const blob = new Blob([buffer], { type: 'audio/wav' });
+    cachedIntroWavUrl = URL.createObjectURL(blob);
+    return cachedIntroWavUrl;
+  } catch {
+    return null;
+  }
+}
+
+function tryHtmlAudioIntroFallback(onSuccess: () => void, onBlocked: () => void) {
+  try {
+    const url = getIntroWavUrl();
+    if (!url || typeof Audio === 'undefined') {
+      onBlocked();
+      return;
+    }
+    const audio = new Audio(url);
+    audio.volume = Math.min(1, LOUDNESS_GAIN[getSoundLoudness()]);
+    const p = audio.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => onSuccess()).catch(() => onBlocked());
+    } else {
+      onSuccess();
+    }
+  } catch {
+    onBlocked();
+  }
+}
+
 function triggerIntroAudio(ctx: AudioContext) {
   lastExplicitSoundMs = performance.now();
   tone(ctx, 130.81, 0.72, 'sine', 0.28, 0, undefined, { attack: 0.04 });
@@ -1000,10 +1082,19 @@ export function playFunkyIntro(force = false) {
   const now = performance.now();
   if (!force && now - lastIntroPlayedMs < 900) return;
   const ctx = ensureContext();
-  if (!ctx) return;
+  if (!ctx) {
+    tryHtmlAudioIntroFallback(
+      () => {
+        pendingIntroReplay = false;
+        setIntroBlocked(false);
+        lastIntroPlayedMs = performance.now();
+      },
+      () => setIntroBlocked(true)
+    );
+    return;
+  }
   if (ctx.state === 'suspended') {
     pendingIntroReplay = true;
-    setIntroBlocked(true);
     ctx
       .resume()
       .then(() => {
@@ -1014,9 +1105,27 @@ export function playFunkyIntro(force = false) {
             lastIntroPlayedMs = performance.now();
             triggerIntroAudio(ctx);
           }
+        } else {
+          tryHtmlAudioIntroFallback(
+            () => {
+              pendingIntroReplay = false;
+              setIntroBlocked(false);
+              lastIntroPlayedMs = performance.now();
+            },
+            () => setIntroBlocked(true)
+          );
         }
       })
-      .catch(() => setIntroBlocked(true));
+      .catch(() => {
+        tryHtmlAudioIntroFallback(
+          () => {
+            pendingIntroReplay = false;
+            setIntroBlocked(false);
+            lastIntroPlayedMs = performance.now();
+          },
+          () => setIntroBlocked(true)
+        );
+      });
     return;
   }
   pendingIntroReplay = false;

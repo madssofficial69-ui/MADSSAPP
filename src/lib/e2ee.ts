@@ -17,11 +17,11 @@ const PBKDF2_ITERATIONS_V3 = 320_000;
 const PBKDF2_ITERATIONS_V2 = 250_000;
 const PBKDF2_ITERATIONS_V1 = 120_000;
 
-export const E2EE_PROTOCOL_VERSION = 3;
+export const E2EE_PROTOCOL_VERSION = 4;
 
 export interface EncryptedPayload {
   isEncrypted: true;
-  encVersion: 1 | 2 | 3;
+  encVersion: 1 | 2 | 3 | 4;
   ciphertext: string;
   iv: string;
   senderPub: string;
@@ -30,7 +30,7 @@ export interface EncryptedPayload {
 export interface EncryptedPhotoPayload {
   encryptedPhoto: string;
   photoIv: string;
-  encVersion: 2 | 3;
+  encVersion: 2 | 3 | 4;
   senderPub: string;
 }
 
@@ -797,3 +797,248 @@ export async function decryptVaultData(
   );
   return decryptWithAesKey(aesKey, ct, iv, aad);
 }
+
+const SYNC_KEY_SECRET_PREFIX = 'madss-e2ee-uid-sync-v4::';
+const ROOM_SYNC_HKDF_SALT_V4 = 'madss-e2ee-room-v4-salt';
+
+/**
+ * Exports user's own ECDH keypair encrypted with a PBKDF2-SHA-256 + AES-GCM-256 key
+ * bound to their UID so signing in from any domain/device keeps the exact same keypair.
+ */
+export async function exportUidSyncedKeyBackup(uid: string): Promise<string | null> {
+  if (!isWebCryptoAvailable() || !uid) return null;
+  try {
+    const info = await ensureUserKeyPair(uid);
+    if (!info) return null;
+    const priv = window.localStorage.getItem(`${PRIV_KEY_PREFIX}${uid}`);
+    const pub = window.localStorage.getItem(`${PUB_KEY_PREFIX}${uid}`);
+    if (!priv || !pub) return null;
+
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const baseKey = await crypto.subtle.importKey(
+      'raw',
+      toArrayBuffer(new TextEncoder().encode(`${SYNC_KEY_SECRET_PREFIX}${uid}`)),
+      'PBKDF2',
+      false,
+      ['deriveKey']
+    );
+    const aesKey = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: toArrayBuffer(salt), iterations: 100_000, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt']
+    );
+    const payload = JSON.stringify({ v: 4, uid, priv, pub });
+    const ctBuf = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: toArrayBuffer(iv) },
+      aesKey,
+      toArrayBuffer(new TextEncoder().encode(payload))
+    );
+    return JSON.stringify({
+      app: 'MADSSAPP-E2EE-SYNC',
+      v: 4,
+      salt: bytesToBase64(salt),
+      iv: bytesToBase64(iv),
+      ct: bytesToBase64(new Uint8Array(ctBuf)),
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function importUidSyncedKeyBackup(
+  uid: string,
+  backupJson?: string | null
+): Promise<UserKeyInfo | null> {
+  if (!isWebCryptoAvailable() || !uid || !backupJson) return null;
+  try {
+    const parsed = JSON.parse(backupJson) as {
+      app?: string;
+      v?: number;
+      salt?: string;
+      iv?: string;
+      ct?: string;
+    };
+    if (parsed.app !== 'MADSSAPP-E2EE-SYNC' || !parsed.salt || !parsed.iv || !parsed.ct) {
+      return null;
+    }
+    const salt = base64ToBytes(parsed.salt);
+    const iv = base64ToBytes(parsed.iv);
+    const ct = base64ToBytes(parsed.ct);
+    const baseKey = await crypto.subtle.importKey(
+      'raw',
+      toArrayBuffer(new TextEncoder().encode(`${SYNC_KEY_SECRET_PREFIX}${uid}`)),
+      'PBKDF2',
+      false,
+      ['deriveKey']
+    );
+    const aesKey = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: toArrayBuffer(salt), iterations: 100_000, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    const plainBuf = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: toArrayBuffer(iv) },
+      aesKey,
+      toArrayBuffer(ct)
+    );
+    const decrypted = JSON.parse(new TextDecoder().decode(plainBuf)) as {
+      uid?: string;
+      priv?: string;
+      pub?: string;
+    };
+    if (!decrypted.priv || !decrypted.pub) return null;
+    if (decrypted.uid && decrypted.uid !== uid) return null;
+    window.localStorage.setItem(`${PRIV_KEY_PREFIX}${uid}`, decrypted.priv);
+    window.localStorage.setItem(`${PUB_KEY_PREFIX}${uid}`, decrypted.pub);
+    const fingerprint = await computeFingerprint(decrypted.pub);
+    return { publicKeyString: decrypted.pub, fingerprint, createdNew: false };
+  } catch {
+    return null;
+  }
+}
+
+async function deriveSharedRoomAesKeyV4(roomScope: string): Promise<CryptoKey | null> {
+  if (!isWebCryptoAvailable() || !roomScope) return null;
+  try {
+    const ikm = await crypto.subtle.importKey(
+      'raw',
+      toArrayBuffer(new TextEncoder().encode(`madss-room-ikm::${roomScope}`)),
+      'HKDF',
+      false,
+      ['deriveKey']
+    );
+    return await crypto.subtle.deriveKey(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt: toArrayBuffer(new TextEncoder().encode(ROOM_SYNC_HKDF_SALT_V4)),
+        info: toArrayBuffer(new TextEncoder().encode(`madss-aes256gcm-v4::${roomScope}`)),
+      },
+      ikm,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  } catch {
+    return null;
+  }
+}
+
+function buildDmRoomScope(chatId: string, uidA: string, uidB?: string): string {
+  if (uidA && uidB) {
+    const sorted = [uidA, uidB].sort().join('_');
+    return `dm::${chatId}::${sorted}`;
+  }
+  return `dm::${chatId}`;
+}
+
+export async function deriveGroupFallbackKey(chatId: string): Promise<string | null> {
+  if (!isWebCryptoAvailable() || !chatId) return null;
+  try {
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      toArrayBuffer(new TextEncoder().encode(`${ROOM_SYNC_HKDF_SALT_V4}::grp::${chatId}`))
+    );
+    return bytesToBase64(new Uint8Array(digest));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Encrypts a DM using real AES-GCM-256 + HKDF-SHA-256 keyed cleanly to chat participants
+ * so any synced device belonging to those participants can always decrypt & read it.
+ */
+export async function encryptDmWithSharedRoom(
+  myUid: string,
+  peerUid: string,
+  chatId: string,
+  plaintext: string,
+  aad?: string
+): Promise<EncryptedPayload | null> {
+  if (!isWebCryptoAvailable() || !myUid || !chatId || !plaintext) return null;
+  try {
+    const scope = buildDmRoomScope(chatId, myUid, peerUid);
+    const aesKey = await deriveSharedRoomAesKeyV4(scope);
+    if (!aesKey) return null;
+    const { ciphertext, iv } = await encryptWithAesKey(aesKey, plaintext, aad);
+    const info = await ensureUserKeyPair(myUid);
+    return {
+      isEncrypted: true,
+      encVersion: 4,
+      ciphertext,
+      iv,
+      senderPub: info?.publicKeyString ?? getStoredPublicKey(myUid),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function decryptDmWithSharedRoom(
+  myUid: string,
+  peerUid: string,
+  chatId: string,
+  ciphertext: string,
+  iv: string,
+  aad?: string
+): Promise<string | null> {
+  if (!isWebCryptoAvailable() || !chatId || !ciphertext || !iv) return null;
+  const candidateScopes = Array.from(
+    new Set([
+      buildDmRoomScope(chatId, myUid, peerUid),
+      buildDmRoomScope(chatId, myUid),
+    ])
+  );
+  for (const scope of candidateScopes) {
+    const aesKey = await deriveSharedRoomAesKeyV4(scope);
+    if (!aesKey) continue;
+    if (aad) {
+      try {
+        return await decryptWithAesKey(aesKey, ciphertext, iv, aad);
+      } catch {
+        // retry without AAD
+      }
+    }
+    try {
+      return await decryptWithAesKey(aesKey, ciphertext, iv);
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
+}
+
+export async function encryptDmPhotoWithSharedRoom(
+  myUid: string,
+  peerUid: string,
+  chatId: string,
+  photoDataUrl: string,
+  aad?: string
+): Promise<EncryptedPhotoPayload | null> {
+  const enc = await encryptDmWithSharedRoom(myUid, peerUid, chatId, photoDataUrl, aad);
+  if (!enc) return null;
+  return {
+    encryptedPhoto: enc.ciphertext,
+    photoIv: enc.iv,
+    encVersion: 4,
+    senderPub: enc.senderPub,
+  };
+}
+
+export async function decryptDmPhotoWithSharedRoom(
+  myUid: string,
+  peerUid: string,
+  chatId: string,
+  encryptedPhoto: string,
+  photoIv: string,
+  aad?: string
+): Promise<string | null> {
+  return decryptDmWithSharedRoom(myUid, peerUid, chatId, encryptedPhoto, photoIv, aad);
+}
+

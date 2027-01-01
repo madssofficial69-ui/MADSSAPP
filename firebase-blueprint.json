@@ -80,6 +80,7 @@
         "blurPreviews": { "type": "boolean" },
         "blurOnInactiveTab": { "type": "boolean" },
         "autoDeleteChats": { "type": "string", "enum": ["off", "24h", "7d"] },
+        "e2eeKeyBackup": { "type": "string", "minLength": 0, "maxLength": 4000 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

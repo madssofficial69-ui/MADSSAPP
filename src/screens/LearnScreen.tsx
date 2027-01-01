@@ -45,6 +45,7 @@ import {
   recordSeenQuizStems,
   type QuizQuestion,
 } from '../lib/quizBank';
+import { generateClientFreeFlashcards, generateClientFreeQuiz } from '../lib/freeAiClient';
 import type { Chat, ClassMember, FeedPost, UserProfile } from '../lib/types';
 
 interface LearnScreenProps {
@@ -65,7 +66,16 @@ interface Flashcard {
 type LearnSubTab = 'quizzes' | 'games' | 'flashcards' | 'music' | 'studio' | 'toolkit' | 'shop' | 'leaderboard';
 
 export function LearnScreen({ members, posts, chats = [], onStartDmWith, onOpenAiBuddy }: LearnScreenProps) {
-  const { profile, privateData, awardXpAndCoins, consumeQuizHint, toggleBlockUser } = useAuth();
+  const {
+    profile,
+    privateData,
+    hasUnlimitedCoins,
+    canJumpLeaderboard,
+    jumpLeaderboardPosition,
+    awardXpAndCoins,
+    consumeQuizHint,
+    toggleBlockUser,
+  } = useAuth();
   const uid = profile?.uid ?? '';
   const classId = profile?.classId ?? '';
   const blockedSet = useMemo(() => new Set(privateData?.blockedUserIds ?? []), [privateData?.blockedUserIds]);
@@ -124,6 +134,9 @@ export function LearnScreen({ members, posts, chats = [], onStartDmWith, onOpenA
   const [leaderMetric, setLeaderMetric] = useState<'xp' | 'coins' | 'streak' | 'level'>('xp');
   const [leaderSearch, setLeaderSearch] = useState('');
   const [viewingMember, setViewingMember] = useState<ClassMember | null>(null);
+  const [jumpTargetRank, setJumpTargetRank] = useState<number>(1);
+  const [jumpBusy, setJumpBusy] = useState(false);
+  const [jumpNotice, setJumpNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!classId || !uid) {
@@ -182,13 +195,15 @@ export function LearnScreen({ members, posts, chats = [], onStartDmWith, onOpenA
   const startAiQuiz = async () => {
     setAiQuizLoading(true);
     setAiQuizError(null);
+    const seen = loadSeenQuizStems();
+    const subjectName = quizSubject === 'True/False' ? 'General Knowledge' : quizSubject;
+    let questions: QuizQuestion[] | null = null;
     try {
-      const seen = loadSeenQuizStems();
       const resp = await fetch('/api/ai/quiz', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          subject: quizSubject === 'True/False' ? 'General Knowledge' : quizSubject,
+          subject: subjectName,
           grade: quizGrade,
           topic: aiTopic.trim(),
           difficulty: quizDifficulty,
@@ -196,28 +211,32 @@ export function LearnScreen({ members, posts, chats = [], onStartDmWith, onOpenA
           excludeQuestions: seen.slice(-40),
         }),
       });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !Array.isArray(data.questions)) {
-        throw new Error(data.error || 'Could not generate AI quiz.');
+      const ct = resp.headers.get('content-type') || '';
+      const data = ct.includes('application/json') ? await resp.json().catch(() => ({})) : {};
+      if (resp.ok && Array.isArray(data.questions) && data.questions.length > 0) {
+        questions = data.questions;
       }
-      recordSeenQuizStems(data.questions);
-      setSeenCount(loadSeenQuizStems().length);
-      setActiveQuestions(data.questions);
-      setQIdx(0);
-      setSelectedOpt(null);
-      setEliminatedOpts([]);
-      setScore(0);
-      setCombo(0);
-      setBlitzTimeLeft(15);
-      setAnswerHistory([]);
-      setQuizFinished(false);
-      setRewardNote(null);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to generate AI quiz.';
-      setAiQuizError(msg);
-    } finally {
-      setAiQuizLoading(false);
+    } catch {
+      // use local free quiz engine below
     }
+
+    if (!questions) {
+      questions = generateClientFreeQuiz(subjectName, quizGrade, aiTopic.trim(), quizCount, seen.slice(-40));
+    }
+
+    recordSeenQuizStems(questions);
+    setSeenCount(loadSeenQuizStems().length);
+    setActiveQuestions(questions);
+    setQIdx(0);
+    setSelectedOpt(null);
+    setEliminatedOpts([]);
+    setScore(0);
+    setCombo(0);
+    setBlitzTimeLeft(15);
+    setAnswerHistory([]);
+    setQuizFinished(false);
+    setRewardNote(null);
+    setAiQuizLoading(false);
   };
 
   const handleUseFiftyFifty = async () => {
@@ -317,6 +336,7 @@ export function LearnScreen({ members, posts, chats = [], onStartDmWith, onOpenA
     setFcLoading(true);
     setFcError(null);
     setFcReward(null);
+    let nextCards: Flashcard[] | null = null;
     try {
       const resp = await fetch('/api/ai/flashcards', {
         method: 'POST',
@@ -328,19 +348,29 @@ export function LearnScreen({ members, posts, chats = [], onStartDmWith, onOpenA
           count: 6,
         }),
       });
-      const data = await resp.json();
-      if (!resp.ok || !Array.isArray(data.cards)) {
-        throw new Error(data.error || 'Could not generate flashcards.');
+      const ct = resp.headers.get('content-type') || '';
+      const data = ct.includes('application/json') ? await resp.json().catch(() => ({})) : {};
+      if (resp.ok && Array.isArray(data.cards) && data.cards.length > 0) {
+        nextCards = data.cards;
       }
-      setCards(data.cards);
-      setFcIdx(0);
-      setFcFlipped(false);
-      setFcKnown([]);
-    } catch (err) {
-      setFcError(err instanceof Error ? err.message : 'Unable to generate flashcards.');
-    } finally {
-      setFcLoading(false);
+    } catch {
+      // use free client flashcards fallback below
     }
+
+    if (!nextCards) {
+      nextCards = generateClientFreeFlashcards(fcTopic.trim(), 6).map((c) => ({
+        id: c.id,
+        front: c.front,
+        back: c.back,
+        tip: c.hint ?? 'Review key cause & effect.',
+      }));
+    }
+
+    setCards(nextCards);
+    setFcIdx(0);
+    setFcFlipped(false);
+    setFcKnown([]);
+    setFcLoading(false);
   };
 
   const markCard = async (known: boolean) => {
@@ -1053,6 +1083,164 @@ export function LearnScreen({ members, posts, chats = [], onStartDmWith, onOpenA
             </div>
           </div>
 
+          {canJumpLeaderboard && rankedUsers.length > 0 && (
+            <div className="rounded-2xl bg-gradient-to-r from-indigo-950/90 via-slate-900 to-teal-950/90 border border-cyan-400/35 p-4 text-white space-y-3 shadow-md">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Zap className="h-4 w-4 text-cyan-300" />
+                  <span className="text-xs font-extrabold tracking-tight text-cyan-200">
+                    Leaderboard Teleporter · Jump Anywhere to Everywhere
+                  </span>
+                </div>
+                <span className="text-[11px] font-bold text-slate-300">
+                  Current Rank: {myRank > 0 ? `#${myRank}` : 'Unranked'} / {rankedUsers.length}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={jumpBusy}
+                  onClick={async () => {
+                    setJumpBusy(true);
+                    setJumpNotice(null);
+                    try {
+                      await jumpLeaderboardPosition(
+                        1,
+                        rankedUsers.map((u) => ({
+                          uid: u.uid,
+                          xp: u.xp ?? 0,
+                          level: u.level ?? 1,
+                          coins: u.coins ?? 0,
+                          streak: u.streak ?? 0,
+                        })),
+                        leaderMetric
+                      );
+                      playVictory();
+                      setJumpNotice('Jumped to #1 (Top Spot)!');
+                    } catch (err) {
+                      setJumpNotice(err instanceof Error ? err.message : 'Jump failed');
+                    } finally {
+                      setJumpBusy(false);
+                    }
+                  }}
+                  className="min-h-[34px] px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold disabled:opacity-50"
+                >
+                  Jump to #1 (Top)
+                </button>
+                <button
+                  type="button"
+                  disabled={jumpBusy}
+                  onClick={async () => {
+                    const mid = Math.max(1, Math.ceil(rankedUsers.length / 2));
+                    setJumpBusy(true);
+                    setJumpNotice(null);
+                    try {
+                      await jumpLeaderboardPosition(
+                        mid,
+                        rankedUsers.map((u) => ({
+                          uid: u.uid,
+                          xp: u.xp ?? 0,
+                          level: u.level ?? 1,
+                          coins: u.coins ?? 0,
+                          streak: u.streak ?? 0,
+                        })),
+                        leaderMetric
+                      );
+                      playTap();
+                      setJumpNotice(`Jumped to #${mid} (Middle)!`);
+                    } catch (err) {
+                      setJumpNotice(err instanceof Error ? err.message : 'Jump failed');
+                    } finally {
+                      setJumpBusy(false);
+                    }
+                  }}
+                  className="min-h-[34px] px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-cyan-200 text-[11px] font-extrabold disabled:opacity-50"
+                >
+                  Jump to Middle (#{Math.max(1, Math.ceil(rankedUsers.length / 2))})
+                </button>
+                <button
+                  type="button"
+                  disabled={jumpBusy}
+                  onClick={async () => {
+                    const bottom = Math.max(1, rankedUsers.length);
+                    setJumpBusy(true);
+                    setJumpNotice(null);
+                    try {
+                      await jumpLeaderboardPosition(
+                        bottom,
+                        rankedUsers.map((u) => ({
+                          uid: u.uid,
+                          xp: u.xp ?? 0,
+                          level: u.level ?? 1,
+                          coins: u.coins ?? 0,
+                          streak: u.streak ?? 0,
+                        })),
+                        leaderMetric
+                      );
+                      playTap();
+                      setJumpNotice(`Jumped to #${bottom} (Bottom)!`);
+                    } catch (err) {
+                      setJumpNotice(err instanceof Error ? err.message : 'Jump failed');
+                    } finally {
+                      setJumpBusy(false);
+                    }
+                  }}
+                  className="min-h-[34px] px-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-[11px] font-extrabold disabled:opacity-50"
+                >
+                  Jump to Bottom (#{rankedUsers.length})
+                </button>
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <select
+                    value={Math.min(rankedUsers.length, Math.max(1, jumpTargetRank))}
+                    onChange={(e) => setJumpTargetRank(Number(e.target.value) || 1)}
+                    aria-label="Target leaderboard rank"
+                    className="h-9 rounded-xl bg-slate-950 border border-cyan-500/40 px-2.5 text-xs font-bold text-white"
+                  >
+                    {rankedUsers.map((ru, i) => (
+                      <option key={ru.uid} value={i + 1}>
+                        #{i + 1} ({ru.displayName})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={jumpBusy}
+                    onClick={async () => {
+                      const target = Math.min(rankedUsers.length, Math.max(1, jumpTargetRank));
+                      setJumpBusy(true);
+                      setJumpNotice(null);
+                      try {
+                        await jumpLeaderboardPosition(
+                          target,
+                          rankedUsers.map((u) => ({
+                            uid: u.uid,
+                            xp: u.xp ?? 0,
+                            level: u.level ?? 1,
+                            coins: u.coins ?? 0,
+                            streak: u.streak ?? 0,
+                          })),
+                          leaderMetric
+                        );
+                        playVictory();
+                        setJumpNotice(`Teleported to Rank #${target}!`);
+                      } catch (err) {
+                        setJumpNotice(err instanceof Error ? err.message : 'Jump failed');
+                      } finally {
+                        setJumpBusy(false);
+                      }
+                    }}
+                    className="min-h-[36px] px-3.5 rounded-xl bg-gradient-to-r from-cyan-400 to-teal-400 text-slate-950 text-xs font-black disabled:opacity-50"
+                  >
+                    {jumpBusy ? 'Jumping…' : 'Jump Now'}
+                  </button>
+                </div>
+              </div>
+              {jumpNotice && (
+                <p className="text-[11px] font-bold text-emerald-300">✓ {jumpNotice}</p>
+              )}
+            </div>
+          )}
+
           {leaderLoading ? (
             <div className="space-y-2.5">
               {[0, 1, 2].map((i) => (
@@ -1114,7 +1302,7 @@ export function LearnScreen({ members, posts, chats = [], onStartDmWith, onOpenA
                           isFirst ? 'text-white drop-shadow-xs' : 'text-indigo-700 dark:text-teal-300'
                         }`}
                       >
-                        {leaderMetric === 'coins' && val >= 900000000 ? '∞' : val.toLocaleString()} {unit}
+                        {leaderMetric === 'coins' && (val >= 900000000 || (user.uid === uid && hasUnlimitedCoins)) ? '∞' : val.toLocaleString()} {unit}
                       </p>
                     </button>
                   );
@@ -1182,7 +1370,7 @@ export function LearnScreen({ members, posts, chats = [], onStartDmWith, onOpenA
                         </div>
                       </div>
                       <span className="text-sm font-bold font-mono tabular-nums text-indigo-700 dark:text-teal-300 shrink-0">
-                        {leaderMetric === 'coins' && val >= 900000000 ? '∞' : val.toLocaleString()} {unit}
+                        {leaderMetric === 'coins' && (val >= 900000000 || (isMe && hasUnlimitedCoins)) ? '∞' : val.toLocaleString()} {unit}
                       </span>
                     </button>
                   );

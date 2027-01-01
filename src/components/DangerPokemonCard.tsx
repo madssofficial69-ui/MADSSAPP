@@ -17,6 +17,12 @@ import beastCyberImg from '../assets/images/beast_cyber_cerberus_1798628051181.j
 import beastVenomImg from '../assets/images/beast_venom_serpent_1798628052842.jpg';
 import beastStormImg from '../assets/images/beast_storm_gryphon_1798628052075.jpg';
 import beastVoidImg from '../assets/images/beast_void_dragon_1798628052704.jpg';
+import beastChronoPhoenixImg from '../assets/images/beast_chrono_phoenix_1798816886431.jpg';
+import beastQuantumKitsuneImg from '../assets/images/beast_quantum_kitsune_1798816886481.jpg';
+import beastObsidianTitanImg from '../assets/images/beast_obsidian_titan_1798816886280.jpg';
+import beastCryoValkyrieImg from '../assets/images/beast_cryo_valkyrie_1798816887441.jpg';
+import beastMechaKrakendreadImg from '../assets/images/beast_mecha_krakendread_1798816885903.jpg';
+import beastAstralOmegaImg from '../assets/images/beast_astral_omega_1798816888305.jpg';
 
 const ELEMENT_ART: Record<SpecialCard['element'], string> = {
   Inferno: beastInfernoImg,
@@ -122,23 +128,40 @@ function hashCardId(id: string): number {
 }
 
 function pickBeastArtwork(card: SpecialCard): string {
-  // Specific beast overrides for iconic creatures
+  if (card.id.includes('phoenix') || card.id.includes('sun') || card.id.includes('solar')) {
+    return beastChronoPhoenixImg;
+  }
+  if (card.id.includes('kitsune') || card.id.includes('nine') || card.id.includes('quantum')) {
+    return beastQuantumKitsuneImg;
+  }
+  if (card.id.includes('obsidian') || card.id.includes('titan') || card.id.includes('behemoth')) {
+    return beastObsidianTitanImg;
+  }
+  if (card.id.includes('cryo') || card.id.includes('valkyrie') || card.id.includes('frost') || card.id.includes('glacier')) {
+    return beastCryoValkyrieImg;
+  }
+  if (card.id.includes('krakendread') || card.id.includes('mecha') || card.id.includes('dread')) {
+    return beastMechaKrakendreadImg;
+  }
+  if (card.id.includes('astral') || card.id.includes('omega') || card.id.includes('bahamut') || card.id.includes('singularity')) {
+    return beastAstralOmegaImg;
+  }
   if (card.id.includes('cerberus') || card.id.includes('hound') || card.id.includes('wolf')) {
     return beastCyberImg;
   }
-  if (card.id.includes('rex') || card.id.includes('tiger') || card.id.includes('drake')) {
+  if (card.id.includes('rex') || card.id.includes('tiger') || card.id.includes('drake') || card.id.includes('wyvern')) {
     return beastInfernoImg;
   }
   if (card.id.includes('kraken') || card.id.includes('orca') || card.id.includes('leviathan') || card.id.includes('shark')) {
     return beastAbyssImg;
   }
-  if (card.id.includes('viper') || card.id.includes('basilisk') || card.id.includes('ouroboros') || card.id.includes('hydra')) {
+  if (card.id.includes('viper') || card.id.includes('basilisk') || card.id.includes('ouroboros') || card.id.includes('hydra') || card.id.includes('scorpion')) {
     return beastVenomImg;
   }
   if (card.id.includes('gryphon') || card.id.includes('roc') || card.id.includes('falcon') || card.id.includes('owl')) {
     return beastStormImg;
   }
-  if (card.id.includes('bahamut') || card.id.includes('chimera') || card.id.includes('kitsune')) {
+  if (card.id.includes('chimera') || card.id.includes('void') || card.id.includes('panther')) {
     return beastVoidImg;
   }
   return ELEMENT_ART[card.element] ?? beastInfernoImg;

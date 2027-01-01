@@ -11,6 +11,8 @@ import {
   stripForSpeech,
   waitForVoices,
 } from '../lib/speech';
+import { CUSTOMIZATION_LOCKED_REPLY, isAiCustomizationAttempt, isCustomizationUnlocked } from '../lib/customizationLock';
+import { generateClientAiReply } from '../lib/freeAiClient';
 
 type VoicePhase = 'idle' | 'listening' | 'thinking' | 'speaking';
 
@@ -196,6 +198,16 @@ export function NeoVoiceModeModal({
     setMicNote('');
     setLiveCaption(`You: ${cleanInput}`);
     historyRef.current = [...historyRef.current.slice(-8), { role: 'user', text: cleanInput }];
+
+    const unlocked = isCustomizationUnlocked();
+    if (!unlocked && isAiCustomizationAttempt(cleanInput)) {
+      const blocked = stripForSpeech(CUSTOMIZATION_LOCKED_REPLY);
+      historyRef.current = [...historyRef.current.slice(-8), { role: 'assistant', text: blocked }];
+      setLiveCaption(blocked);
+      speakText(blocked, activeLang);
+      return;
+    }
+
     try {
       const resp = await fetch('/api/ai/assistant', {
         method: 'POST',
@@ -207,18 +219,28 @@ export function NeoVoiceModeModal({
           length: 'short',
           outputLang: activeLang,
           modelPref: 'neo-fast',
+          customizerUnlocked: unlocked,
           stream: false,
         }),
       });
-      const data = await resp.json();
-      const rawReply = String(data.reply || 'Sorry, could you repeat that?');
-      const cleanReply = stripForSpeech(rawReply).slice(0, 480) || 'Sorry, could you repeat that?';
+      const ct = resp.headers.get('content-type') || '';
+      let rawReply = '';
+      if (resp.ok && ct.includes('application/json')) {
+        const data = await resp.json();
+        rawReply = String(data.reply || '').trim();
+      }
+      if (!rawReply) {
+        rawReply = generateClientAiReply(cleanInput, { buddyName: 'Mork', mode: 'voice' });
+      }
+      const cleanReply = stripForSpeech(rawReply).slice(0, 480) || 'Ask me anything about science, math, or coding!';
       historyRef.current = [...historyRef.current.slice(-8), { role: 'assistant', text: cleanReply }];
       setLiveCaption(cleanReply);
       speakText(cleanReply, activeLang);
     } catch {
-      setLiveCaption('Connection issue. Tap the orb or send below to try again.');
-      setPhase('idle');
+      const localReply = stripForSpeech(generateClientAiReply(cleanInput, { buddyName: 'Mork', mode: 'voice' })).slice(0, 480);
+      historyRef.current = [...historyRef.current.slice(-8), { role: 'assistant', text: localReply }];
+      setLiveCaption(localReply);
+      speakText(localReply, activeLang);
     }
   };
 
@@ -474,7 +496,7 @@ export function NeoVoiceModeModal({
           : 'from-indigo-500 via-blue-600 to-teal-500 shadow-[0_0_50px_rgba(59,130,246,0.35)]';
 
   return (
-    <div className="fixed inset-0 z-[95] bg-[#040714]/98 text-white flex flex-col items-center justify-between p-5">
+    <div className="fixed inset-0 z-[95] overflow-y-auto overscroll-contain bg-[#040714]/98 text-white flex flex-col items-center justify-between gap-4 p-4 sm:p-5">
       <div className="w-full max-w-md flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-widest text-teal-300">

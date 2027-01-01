@@ -51,17 +51,22 @@ import {
   type UserRole,
 } from '../lib/types';
 import {
+  canJumpLeaderboardUser,
   canModerate,
-  isAdminEmail,
-  isAdminUser,
+  hasUnlimitedCoinsUser,
   isDeveloperEmail,
+  isSuperAdminEmail,
   SHOP_ITEMS,
   VALID_BADGE_IDS,
   VALID_ENTRY_IDS,
   VALID_FRAME_IDS,
   VALID_MORK_IDS,
 } from '../lib/rewards';
-import { ensureUserKeyPair } from '../lib/e2ee';
+import {
+  ensureUserKeyPair,
+  exportUidSyncedKeyBackup,
+  importUidSyncedKeyBackup,
+} from '../lib/e2ee';
 import { logHistoryEvent } from '../lib/activityHistory';
 import { hashEmail } from '../lib/moderation';
 
@@ -120,6 +125,15 @@ interface AuthContextValue {
   }) => Promise<void>;
   isAdmin: boolean;
   isSuperAdmin: boolean;
+  hasUnlimitedCoins: boolean;
+  canJumpLeaderboard: boolean;
+  canBanEmails: boolean;
+  canManageAdmins: boolean;
+  jumpLeaderboardPosition: (
+    targetRank: number,
+    rankedEntries: Array<{ uid: string; xp: number; level: number; coins: number; streak: number }>,
+    metric: 'xp' | 'level' | 'coins' | 'streak'
+  ) => Promise<void>;
   banMember: (targetUid: string, reason: string) => Promise<void>;
   unbanMember: (targetUid: string) => Promise<void>;
   donateCoinsToMember: (targetUid: string, amount: number) => Promise<{ ok: boolean; newBalance?: number; message: string }>;
@@ -267,9 +281,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       updateDoc(doc(db, 'users', uid), { isDeveloper: true, updatedAt: serverTimestamp() }).catch(() => {});
       updateDoc(memberRef, { isDeveloper: true }).catch(() => {});
     }
-    // Sync super-admin status for deepsaiofficial@gmail.com, madssofficial69@gmail.com, and samplayz356@gmail.com
+    // Sync super-admin status strictly for owner email (madssofficial69@gmail.com)
     const effectiveEmail = (firebaseUser?.email || privateData?.email || '').trim().toLowerCase();
-    if ((isAdminEmail(effectiveEmail) || /samplayz356|samplay356/i.test(effectiveEmail)) && profile?.isAdmin !== true) {
+    if (isSuperAdminEmail(effectiveEmail) && profile?.isAdmin !== true) {
       updateDoc(doc(db, 'users', uid), { isAdmin: true, updatedAt: serverTimestamp() }).catch(() => {});
       updateDoc(memberRef, { isAdmin: true }).catch(() => {});
     }
@@ -317,36 +331,66 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Public developer badges are intentionally disabled for stealth admin access.
 
-  // Auto-ensure and publish ECDH P-256 public key for end-to-end encrypted chats
+  // Auto-sync ECDH P-256 keypair across browsers/devices & publish public key
   const existingPub = profile?.e2eePublicKey ?? '';
+  const cloudKeyBackup = privateData?.e2eeKeyBackup ?? '';
+  const hasPrivateDoc = Boolean(privateData);
   useEffect(() => {
-    if (!authReady || !uid || !classId) return;
+    if (!authReady || !uid || !classId || !hasPrivateDoc) return;
     let active = true;
-    ensureUserKeyPair(uid)
-      .then((info) => {
-        if (!active || !info) return;
-        setE2eeFingerprint(info.fingerprint);
-        if (existingPub !== info.publicKeyString) {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'users', uid), {
-            e2eePublicKey: info.publicKeyString,
-            updatedAt: serverTimestamp(),
-          });
-          batch.update(doc(db, 'classes', classId, 'members', uid), {
-            e2eePublicKey: info.publicKeyString,
-          });
-          batch.commit().catch(() => {
-            // Non-fatal if rules aren't deployed yet
-          });
+    (async () => {
+      if (cloudKeyBackup) {
+        const restored = await importUidSyncedKeyBackup(uid, cloudKeyBackup);
+        if (!active) return;
+        if (restored) {
+          setE2eeFingerprint(restored.fingerprint);
+          if (existingPub !== restored.publicKeyString) {
+            const batch = writeBatch(db);
+            batch.update(doc(db, 'users', uid), {
+              e2eePublicKey: restored.publicKeyString,
+              updatedAt: serverTimestamp(),
+            });
+            batch.update(doc(db, 'classes', classId, 'members', uid), {
+              e2eePublicKey: restored.publicKeyString,
+            });
+            batch.commit().catch(() => {});
+          }
+          return;
         }
-      })
-      .catch(() => {
-        // Ignore Web Crypto failure gracefully
-      });
+      }
+      const info = await ensureUserKeyPair(uid);
+      if (!active || !info) return;
+      setE2eeFingerprint(info.fingerprint);
+      if (!cloudKeyBackup) {
+        const syncedBackup = await exportUidSyncedKeyBackup(uid);
+        if (syncedBackup && active) {
+          setDoc(
+            doc(db, 'userPrivate', uid),
+            { e2eeKeyBackup: syncedBackup, updatedAt: serverTimestamp() },
+            { merge: true }
+          ).catch(() => {});
+        }
+      }
+      if (existingPub !== info.publicKeyString) {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'users', uid), {
+          e2eePublicKey: info.publicKeyString,
+          updatedAt: serverTimestamp(),
+        });
+        batch.update(doc(db, 'classes', classId, 'members', uid), {
+          e2eePublicKey: info.publicKeyString,
+        });
+        batch.commit().catch(() => {
+          // Non-fatal if rules aren't deployed yet
+        });
+      }
+    })().catch(() => {
+      // Ignore Web Crypto failure gracefully
+    });
     return () => {
       active = false;
     };
-  }, [authReady, uid, classId, existingPub]);
+  }, [authReady, uid, classId, hasPrivateDoc, existingPub, cloudKeyBackup]);
 
   const publishE2eePublicKey = useCallback(
     async (publicKeyString: string, fingerprint: string) => {
@@ -358,6 +402,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         e2eePublicKey: publicKeyString,
         updatedAt: serverTimestamp(),
       });
+      const syncedBackup = await exportUidSyncedKeyBackup(currentUid).catch(() => null);
+      if (syncedBackup) {
+        batch.set(
+          doc(db, 'userPrivate', currentUid),
+          { e2eeKeyBackup: syncedBackup, updatedAt: serverTimestamp() },
+          { merge: true }
+        );
+      }
       if (profile?.classId) {
         batch.update(doc(db, 'classes', profile.classId, 'members', currentUid), {
           e2eePublicKey: publicKeyString,
@@ -1003,21 +1055,89 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const currentEmail = (firebaseUser?.email || privateData?.email || '').trim().toLowerCase();
-  const isSuperAdmin =
-    isAdminEmail(currentEmail) ||
-    currentEmail === 'samplayz356@gmail.com' ||
-    currentEmail === 'samplay356@gmail.com' ||
-    currentEmail === 'madssofficial69@gmail.com' ||
-    currentEmail === 'deepsaiofficial@gmail.com';
-  const isAdmin =
-    isSuperAdmin ||
-    Boolean(profile?.isAdmin) ||
-    isAdminUser(profile, currentEmail);
+  const isSuperAdmin = isSuperAdminEmail(currentEmail);
+  const isAdmin = isSuperAdmin || Boolean(profile?.isAdmin);
+  const hasUnlimitedCoins =
+    isAdmin ||
+    hasUnlimitedCoinsUser({ isAdmin: profile?.isAdmin, email: currentEmail }, currentEmail);
+  const canJumpLeaderboard =
+    hasUnlimitedCoins ||
+    canJumpLeaderboardUser({ isAdmin: profile?.isAdmin, email: currentEmail }, currentEmail);
+  const canBanEmails = isSuperAdmin;
+  const canManageAdmins = isSuperAdmin;
+
+  const jumpLeaderboardPosition = useCallback(
+    async (
+      targetRank: number,
+      rankedEntries: Array<{ uid: string; xp: number; level: number; coins: number; streak: number }>,
+      metric: 'xp' | 'level' | 'coins' | 'streak'
+    ) => {
+      if (!auth.currentUser || !profile || !canJumpLeaderboard) {
+        throw new Error('Leaderboard jumping is restricted to authorized accounts.');
+      }
+      const myUid = auth.currentUser.uid;
+      const others = rankedEntries
+        .filter((e) => e.uid !== myUid)
+        .sort((a, b) => Number(b[metric] || 0) - Number(a[metric] || 0));
+
+      const clampedSlot = Math.max(0, Math.min(others.length, Math.round(targetRank) - 1));
+      const above = clampedSlot > 0 ? others[clampedSlot - 1] : null;
+      const below = clampedSlot < others.length ? others[clampedSlot] : null;
+
+      const pickBetween = (hi: number | null, lo: number | null, stepTop: number): number => {
+        if (hi === null && lo === null) return stepTop;
+        if (hi === null && lo !== null) return Math.max(0, Math.round(lo + stepTop));
+        if (hi !== null && lo === null) return Math.max(0, Math.round(hi > 1 ? Math.max(0, hi - Math.max(1, Math.round(stepTop / 2))) : 0));
+        if (hi !== null && lo !== null) {
+          if (hi - lo > 1) return Math.floor((hi + lo) / 2);
+          return hi;
+        }
+        return 0;
+      };
+
+      const userUpdates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (metric === 'xp') {
+        const nextXp = Math.min(
+          10_000_000,
+          pickBetween(above ? above.xp : null, below ? below.xp : null, 150)
+        );
+        userUpdates.xp = nextXp;
+        userUpdates.level = Math.min(500, Math.max(1, computeLevelFromXp(nextXp)));
+      } else if (metric === 'level') {
+        const nextLevel = Math.min(
+          500,
+          Math.max(1, pickBetween(above ? above.level : null, below ? below.level : null, 2))
+        );
+        const hiXp = above ? above.xp : null;
+        const loXp = below ? below.xp : null;
+        const approxXp = Math.max(0, (nextLevel - 1) * 100 + 25);
+        userUpdates.level = nextLevel;
+        userUpdates.xp = hiXp !== null && loXp !== null && hiXp - loXp > 1
+          ? Math.floor((hiXp + loXp) / 2)
+          : approxXp;
+      } else if (metric === 'streak') {
+        const nextStreak = Math.min(
+          3650,
+          pickBetween(above ? above.streak : null, below ? below.streak : null, 3)
+        );
+        userUpdates.streak = nextStreak;
+      } else if (metric === 'coins') {
+        const nextCoins = Math.min(
+          999999999,
+          pickBetween(above ? above.coins : null, below ? below.coins : null, 500)
+        );
+        userUpdates.coins = nextCoins;
+      }
+
+      await updateDoc(doc(db, 'users', myUid), userUpdates);
+    },
+    [profile, canJumpLeaderboard]
+  );
 
   const banMember = useCallback(
     async (targetUid: string, reason: string) => {
-      if (!auth.currentUser || !profile || !canModerate(profile, firebaseUser?.email)) {
-        throw new Error('Only admins or verified teachers can ban members.');
+      if (!auth.currentUser || !profile || !isAdmin) {
+        throw new Error('Only authorized admins can ban members.');
       }
       if (!targetUid || targetUid === auth.currentUser.uid) {
         throw new Error('You cannot ban your own account.');
@@ -1042,13 +1162,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       await batch.commit();
     },
-    [profile, firebaseUser?.email]
+    [profile, isAdmin]
   );
 
   const unbanMember = useCallback(
     async (targetUid: string) => {
-      if (!auth.currentUser || !profile || !canModerate(profile, firebaseUser?.email)) {
-        throw new Error('Only admins or verified teachers can unban members.');
+      if (!auth.currentUser || !profile || !isAdmin) {
+        throw new Error('Only authorized admins can unban members.');
       }
       if (!targetUid) return;
       const batch = writeBatch(db);
@@ -1069,7 +1189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       await batch.commit();
     },
-    [profile, firebaseUser?.email]
+    [profile, isAdmin]
   );
 
   const donateCoinsToMember = useCallback(
@@ -1142,8 +1262,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const banEmailAddress = useCallback(
     async (email: string, reason: string) => {
-      if (!auth.currentUser || !profile || !isAdmin) {
-        throw new Error('Only admins can ban email addresses.');
+      if (!auth.currentUser || !profile || !isSuperAdmin) {
+        throw new Error('Only madssofficial69@gmail.com can ban email addresses.');
       }
       const normalized = email.trim().toLowerCase();
       if (!normalized || !normalized.includes('@')) {
@@ -1152,23 +1272,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const h = await hashEmail(normalized);
       if (!h) throw new Error('Could not hash email address.');
       await setDoc(doc(db, 'bannedEmails', h), {
-        reason: (reason.trim() || 'Banned by MADSSAPP Admin.').slice(0, 200),
+        reason: (reason.trim() || 'Banned by MADSSAPP Owner.').slice(0, 200),
         bannedBy: profile.displayName.slice(0, 40),
         createdAt: serverTimestamp(),
       });
     },
-    [profile, isAdmin]
+    [profile, isSuperAdmin]
   );
 
   const unbanEmailAddress = useCallback(
     async (emailHash: string) => {
-      if (!auth.currentUser || !profile || !isAdmin) {
-        throw new Error('Only admins can remove banned emails.');
+      if (!auth.currentUser || !profile || !isSuperAdmin) {
+        throw new Error('Only madssofficial69@gmail.com can remove banned emails.');
       }
       if (!emailHash) return;
       await deleteDoc(doc(db, 'bannedEmails', emailHash));
     },
-    [profile, isAdmin]
+    [profile, isSuperAdmin]
   );
 
   const deleteMemberAccount = useCallback(
@@ -1209,8 +1329,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     deleted: number;
     message: string;
   }> => {
-    if (!auth.currentUser || !profile || !isAdmin) {
-      return { ok: false, deleted: 0, message: 'Only admins can purge member accounts.' };
+    if (!auth.currentUser || !profile || !isSuperAdmin) {
+      return { ok: false, deleted: 0, message: 'Only the Owner can purge member accounts.' };
     }
     try {
       const classIds = Array.from(new Set([profile.classId || DEFAULT_SCHOOL_ID, DEFAULT_SCHOOL_ID].filter(Boolean)));
@@ -1577,7 +1697,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const owned = privateData?.unlockedItems ?? [];
         if (
           normalizedMorkShort !== 'neko' &&
-          !isAdmin &&
+          !hasUnlimitedCoins &&
           !owned.includes(normalizedMorkShopId) &&
           profile.equippedMork !== normalizedMorkShort
         ) {
@@ -1591,7 +1711,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             : slot === 'badge'
               ? profile.equippedBadge
               : profile.equippedEntry;
-        if (!isAdmin && !owned.includes(itemId) && currentEquipped !== itemId) return false;
+        if (!hasUnlimitedCoins && !owned.includes(itemId) && currentEquipped !== itemId) return false;
       }
       const field =
         slot === 'frame'
@@ -1620,7 +1740,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return true;
     },
-    [profile, privateData?.unlockedItems, isAdmin]
+    [profile, privateData?.unlockedItems, hasUnlimitedCoins]
   );
 
   const purchaseShopItem = useCallback(
@@ -1634,7 +1754,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const baseCoins = Math.max(0, Math.min(ceiling, Math.round(Number(profile.coins) || 0)));
       const baseXp = Math.max(0, Math.min(ceiling, Math.round(Number(profile.xp) || 0)));
       const baseLevel = Math.max(1, Math.min(500, Math.round(Number(profile.level) || 1)));
-      if (!isAdmin && baseCoins < item.price) {
+      if (!hasUnlimitedCoins && baseCoins < item.price) {
         return { ok: false, message: `Need ${item.price - baseCoins} more coins.` };
       }
       const currentUid = auth.currentUser.uid;
@@ -1643,7 +1763,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, message: 'Already unlocked!' };
       }
 
-      const nextCoins = isAdmin ? baseCoins : Math.max(0, baseCoins - item.price);
+      const nextCoins = hasUnlimitedCoins ? baseCoins : Math.max(0, baseCoins - item.price);
       const batch = writeBatch(db);
       const userUpdates: Record<string, unknown> = {
         coins: nextCoins,
@@ -1741,7 +1861,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, message: info.error || 'Purchase failed.' };
       }
     },
-    [profile, privateData, isAdmin]
+    [profile, privateData, hasUnlimitedCoins]
   );
 
   const consumeQuizHint = useCallback(async (): Promise<boolean> => {
@@ -1762,7 +1882,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const spendCoins = useCallback(
     async (amount: number): Promise<boolean> => {
       if (!auth.currentUser || !profile) return false;
-      if (isAdmin) return true;
+      if (hasUnlimitedCoins) return true;
       const safeAmt = Math.round(amount);
       const baseCoins = Math.max(0, Math.min(999999999, Math.round(Number(profile.coins) || 0)));
       if (safeAmt <= 0 || baseCoins < safeAmt) return false;
@@ -1777,7 +1897,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [profile, isAdmin]
+    [profile, hasUnlimitedCoins]
   );
 
   return (
@@ -1801,6 +1921,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         updateProfileAppearance,
         isAdmin,
         isSuperAdmin,
+        hasUnlimitedCoins,
+        canJumpLeaderboard,
+        canBanEmails,
+        canManageAdmins,
+        jumpLeaderboardPosition,
         banMember,
         unbanMember,
         donateCoinsToMember,

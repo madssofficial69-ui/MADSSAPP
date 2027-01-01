@@ -660,8 +660,8 @@ button:not(:disabled):active,
 }
 
 @keyframes madssScreenEnter {
-  0% { opacity: 0.92; transform: translate3d(0, 4px, 0); }
-  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+  0% { opacity: 0.92; }
+  100% { opacity: 1; }
 }
 
 @keyframes madssModalPop {
@@ -670,7 +670,7 @@ button:not(:disabled):active,
 }
 
 .madss-screen-enter {
-  animation: madssScreenEnter 0.16s ease-out both;
+  animation: madssScreenEnter 0.14s ease-out both;
 }
 
 .madss-modal-pop {

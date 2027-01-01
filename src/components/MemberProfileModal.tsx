@@ -182,13 +182,13 @@ export function MemberProfileModal({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 bg-slate-950/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-950/75 flex items-start sm:items-center justify-center p-3 sm:p-4"
         onClick={onClose}
       >
         <div
           key={`${member.uid}-${replaySeed}`}
           onClick={(e) => e.stopPropagation()}
-          className={`relative w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xl max-h-[90vh] flex flex-col ${
+          className={`my-auto relative w-full sm:max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xl max-h-[calc(100dvh-2rem)] flex flex-col ${
             entryAnim ? entryAnim.animClass : 'madss-entry-glide-up'
           }`}
         >

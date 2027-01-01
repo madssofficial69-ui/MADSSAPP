@@ -6,18 +6,13 @@ import { computeLevelFromXp, getXpRequiredForLevel } from './types';
 import { ENTRY_ANIMATIONS } from './entryAnimations';
 import { isValidMorkId, MORK_BUDDIES } from './morkCatalog';
 
-export const DEVELOPER_EMAIL = 'madssofficial69@gmail.com';
-export const DEVELOPER_EMAILS = [
-  'madssofficial69@gmail.com',
-  'samplayz356@gmail.com',
-  'samplay356@gmail.com',
-  'prithvi15dec@gmail.com',
-] as const;
+export const OWNER_ADMIN_EMAIL = 'madssofficial69@gmail.com';
+export const DEVELOPER_EMAIL = OWNER_ADMIN_EMAIL;
+export const DEVELOPER_EMAILS = [OWNER_ADMIN_EMAIL] as const;
 
 export function isDeveloperEmail(email?: string | null): boolean {
   if (typeof email !== 'string') return false;
-  const normalized = email.trim().toLowerCase();
-  return (DEVELOPER_EMAILS as readonly string[]).includes(normalized);
+  return email.trim().toLowerCase() === OWNER_ADMIN_EMAIL;
 }
 
 /** True only when the account carries the verified developer flag (`isDeveloper: true`) or verified developer badge. */
@@ -27,34 +22,70 @@ export function isDeveloperUser(
   return Boolean(user?.isDeveloper === true || user?.equippedBadge === 'developer');
 }
 
-export const ADMIN_EMAILS = [
-  'deepsaiofficial@gmail.com',
+/** Owner Super Admin email — holds Ban User, Ban Email/Gmail, Make Admin, & Report Notifications. */
+export function isSuperAdminEmail(email?: string | null): boolean {
+  if (typeof email !== 'string') return false;
+  return email.trim().toLowerCase() === OWNER_ADMIN_EMAIL;
+}
+
+/** Emails with Unlimited Coins & Leaderboard Jumping from anywhere to everywhere. */
+export const PERK_UNLIMITED_COIN_EMAILS = [
   'madssofficial69@gmail.com',
-  'samplayz356@gmail.com',
+  'deepsaiofficial@gmail.com',
   'samplay356@gmail.com',
 ] as const;
 
-export function isAdminEmail(email?: string | null): boolean {
+export function hasUnlimitedCoinsEmail(email?: string | null): boolean {
   if (typeof email !== 'string') return false;
   const normalized = email.trim().toLowerCase();
-  return (ADMIN_EMAILS as readonly string[]).includes(normalized);
+  return (PERK_UNLIMITED_COIN_EMAILS as readonly string[]).includes(normalized);
 }
 
-/** True when account email is a super-admin or carries the granted `isAdmin: true` flag. */
+export function canJumpLeaderboardEmail(email?: string | null): boolean {
+  return hasUnlimitedCoinsEmail(email);
+}
+
+export function isAdminEmail(email?: string | null): boolean {
+  return isSuperAdminEmail(email);
+}
+
+/** True only when account email is the Owner Super Admin or explicitly granted `isAdmin: true` by Owner. */
 export function isAdminUser(
   user?: { isAdmin?: boolean | null; email?: string | null; displayName?: string | null } | null,
   email?: string | null
 ): boolean {
   return Boolean(
     user?.isAdmin === true ||
-    isAdminEmail(email) ||
-    isAdminEmail(user?.email) ||
-    (user?.displayName && /samplayz|samplay356/i.test(user.displayName)) ||
-    (user?.email && /samplayz356|samplay356/i.test(user.email))
+    isSuperAdminEmail(email) ||
+    isSuperAdminEmail(user?.email)
   );
 }
 
-/** Format coin balances cleanly (shows ∞ Unlimited for admins). */
+/** True when user has unlimited coins (Owner, granted Admin, deepsaiofficial@gmail.com, or samplay356@gmail.com). */
+export function hasUnlimitedCoinsUser(
+  user?: { isAdmin?: boolean | null; email?: string | null; displayName?: string | null } | null,
+  email?: string | null
+): boolean {
+  return Boolean(
+    isAdminUser(user, email) ||
+    hasUnlimitedCoinsEmail(email) ||
+    hasUnlimitedCoinsEmail(user?.email)
+  );
+}
+
+/** True when user can jump to any rank on the leaderboard. */
+export function canJumpLeaderboardUser(
+  user?: { isAdmin?: boolean | null; email?: string | null; displayName?: string | null } | null,
+  email?: string | null
+): boolean {
+  return Boolean(
+    hasUnlimitedCoinsUser(user, email) ||
+    canJumpLeaderboardEmail(email) ||
+    canJumpLeaderboardEmail(user?.email)
+  );
+}
+
+/** Format coin balances cleanly (shows ∞ Unlimited for perk/admin accounts). */
 export function formatCoins(coins?: number | null, unlimited = false): string {
   if (unlimited) return '∞ Unlimited';
   const safe = Math.max(0, Math.round(Number(coins) || 0));
@@ -63,7 +94,7 @@ export function formatCoins(coins?: number | null, unlimited = false): string {
 
 /** Verified teachers and admins can moderate class posts, chats, announcements, homework, and reports. */
 export function canModerate(
-  user?: { role?: string | null; isAdmin?: boolean | null } | null,
+  user?: { role?: string | null; isAdmin?: boolean | null; email?: string | null } | null,
   email?: string | null
 ): boolean {
   return Boolean(user?.role === 'teacher' || isAdminUser(user, email));

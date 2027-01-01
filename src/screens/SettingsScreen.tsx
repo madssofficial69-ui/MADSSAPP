@@ -43,17 +43,15 @@ import {
   Zap,
 } from 'lucide-react';
 import { AvatarStudioModal } from '../components/AvatarStudioModal';
+import { CustomizationLockGate } from '../components/CustomizationLockGate';
 import { SuggestionsPanel } from '../components/SuggestionsPanel';
 import { useAuth } from '../contexts/AuthContext';
 import {
   BOARD_NEON_OPTIONS,
   CHAT_BUBBLE_STYLES,
   CORNER_STYLES,
-  FONT_PERSONALITIES,
   FUTURISTIC_ACCENTS,
-  FUTURISTIC_UI_STYLES,
   LAYOUT_DENSITIES,
-  UI_GLOW_OPTIONS,
   useTheme,
 } from '../contexts/ThemeContext';
 import {
@@ -158,20 +156,14 @@ export function SettingsScreen({
     setAccent,
     customAccentHex,
     setCustomAccentHex,
-    uiStyle,
-    setUiStyle,
     density,
     setDensity,
     cornerStyle,
     setCornerStyle,
-    fontStyle,
-    setFontStyle,
     chatBubbleStyle,
     setChatBubbleStyle,
     boardNeon,
     setBoardNeon,
-    uiGlow,
-    setUiGlow,
     resetCustomization,
   } = useTheme();
 
@@ -371,7 +363,7 @@ export function SettingsScreen({
   const showGuide = Boolean(onReplayTour) && matchesSection('mork interactive guide tour tutorial help');
   const showCharacter = matchesSection('character studio avatar armor pose glow accessories');
   const showSuggestionQuick = matchesSection('suggestion box idea feature bug admin notifications');
-  const showAppearance = matchesSection('appearance sound effects theme system light dark amoled studio accent color font density corner bubble neon glow loudness test pack preview');
+  const showAppearance = matchesSection('appearance sound effects theme system light dark amoled studio accent color density corner bubble neon loudness test pack preview');
   const showPermissions = matchesSection('device permissions access microphone camera notifications geolocation location clipboard voice rate media autoplay data saver simple motion haptics vibration confetti combo low end fps font size home cards');
   const showPrivacy = matchesSection('simple privacy controls presets open campus friends lock online status read receipts typing indicator blur screen guard coins level calls momentos disappearing chats app lock pin user id');
   const showEncryption = matchesSection('end to end encryption vault e2ee zero knowledge fingerprint backup export restore rotate keys');
@@ -467,31 +459,37 @@ export function SettingsScreen({
         </section>
       )}
 
-      {/* Character Studio Quick Launcher */}
+      {/* Character Studio Quick Launcher (Protected by Customization Password) */}
       {showCharacter && (
-      <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-2xl madss-gradient text-white flex items-center justify-center shrink-0">
-            <Sparkles className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="text-sm font-extrabold">Character Studio</p>
-            <p className="text-xs text-slate-500">
-              Build your full animated character with armor, pose, glow aura &amp; accessories.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            playTap();
-            setAvatarStudioOpen(true);
-          }}
-          className="min-h-[38px] px-4 rounded-xl madss-gradient text-white text-xs font-extrabold shadow-sm"
+        <CustomizationLockGate
+          compact
+          title="Character Studio Customization Locked"
+          subtitle="Enter the customization password to open Character Studio and customize character look."
         >
-          Open Studio
-        </button>
-      </section>
+          <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-2xl madss-gradient text-white flex items-center justify-center shrink-0">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-extrabold">Character Studio</p>
+                <p className="text-xs text-slate-500">
+                  Build your full animated character with armor, pose, glow aura &amp; accessories.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                setAvatarStudioOpen(true);
+              }}
+              className="min-h-[38px] px-4 rounded-xl madss-gradient text-white text-xs font-extrabold shadow-sm"
+            >
+              Open Studio
+            </button>
+          </section>
+        </CustomizationLockGate>
       )}
 
       {/* Suggestion Box Quick Launcher */}
@@ -526,296 +524,225 @@ export function SettingsScreen({
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-5 space-y-4">
         <h2 className="font-display text-base font-bold">Appearance &amp; Sound Effects</h2>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {(
-            [
-              { id: 'system', label: 'System', icon: Monitor },
-              { id: 'light', label: 'Light', icon: Sun },
-              { id: 'dark', label: 'Dark', icon: Moon },
-              { id: 'amoled', label: 'AMOLED', icon: Sparkles },
-            ] as const
-          ).map((t) => {
-            const Icon = t.icon;
-            const active = theme === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => handleThemeSelect(t.id)}
-                className={`min-h-[44px] rounded-2xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                  active
-                    ? t.id === 'amoled'
-                      ? 'bg-black text-cyan-300 border-cyan-400 ring-2 ring-cyan-500/35 shadow-sm'
-                      : 'madss-gradient text-white border-transparent shadow-sm'
-                    : t.id === 'amoled'
-                      ? 'bg-black border-slate-700 text-slate-200 hover:border-cyan-500/60'
-                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Deep Interface Customization Studio */}
-        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Full Interface Studio
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                playTap();
-                resetCustomization();
-                resetDevicePrefs();
-                setTheme('system');
-              }}
-              className="text-[11px] font-bold text-indigo-600 dark:text-cyan-300 hover:underline inline-flex items-center gap-1"
-            >
-              <RefreshCw className="h-3 w-3" />
-              Reset to Default
-            </button>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                Color Theme &amp; Custom Picker
-              </p>
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
-                <span>Custom:</span>
-                <input
-                  type="color"
-                  value={customAccentHex}
-                  onChange={(e) => setCustomAccentHex(e.target.value)}
-                  className="h-6 w-8 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer"
-                />
-                <span className="font-mono text-[10px] uppercase">{customAccentHex}</span>
-              </label>
-            </div>
+        <CustomizationLockGate
+          compact
+          title="App Appearance Customization Locked"
+          subtitle="Enter the customization password to change theme, colors, layout density, corners, bubbles, or board neon."
+        >
+          <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {FUTURISTIC_ACCENTS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    playTap();
-                    setAccent(item.id);
-                  }}
-                  className={`rounded-xl p-2 border text-center transition ${
-                    accent === item.id
-                      ? 'border-cyan-500 ring-2 ring-cyan-500/30 bg-slate-50 dark:bg-slate-800'
-                      : 'border-slate-200 dark:border-slate-800'
-                  }`}
-                >
-                  <div className={`h-4 rounded-lg bg-gradient-to-r ${item.swatch} mb-1`} />
-                  <span className="text-[10px] font-bold block truncate">{item.label}</span>
-                </button>
-              ))}
+              {(
+                [
+                  { id: 'system', label: 'System', icon: Monitor },
+                  { id: 'light', label: 'Light', icon: Sun },
+                  { id: 'dark', label: 'Dark', icon: Moon },
+                  { id: 'amoled', label: 'AMOLED', icon: Sparkles },
+                ] as const
+              ).map((t) => {
+                const Icon = t.icon;
+                const active = theme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => handleThemeSelect(t.id)}
+                    className={`min-h-[44px] rounded-2xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                      active
+                        ? t.id === 'amoled'
+                          ? 'bg-black text-cyan-300 border-cyan-400 ring-2 ring-cyan-500/35 shadow-sm'
+                          : 'madss-gradient text-white border-transparent shadow-sm'
+                        : t.id === 'amoled'
+                          ? 'bg-black border-slate-700 text-slate-200 hover:border-cyan-500/60'
+                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                    {t.label}
+                  </button>
+                );
+              })}
             </div>
-          </div>
 
-          <div className="space-y-1.5">
-            <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
-              Interface Surface Style
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {FUTURISTIC_UI_STYLES.map((st) => (
+            {/* Deep Interface Customization Studio */}
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Full Interface Studio
+                </p>
                 <button
-                  key={st.id}
                   type="button"
                   onClick={() => {
                     playTap();
-                    setUiStyle(st.id);
+                    resetCustomization();
+                    resetDevicePrefs();
+                    setTheme('system');
                   }}
-                  className={`rounded-xl p-2.5 border text-left transition ${
-                    uiStyle === st.id
-                      ? 'madss-gradient text-white border-transparent shadow-sm'
-                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
-                  }`}
+                  className="text-[11px] font-bold text-indigo-600 dark:text-cyan-300 hover:underline inline-flex items-center gap-1"
                 >
-                  <p className="text-xs font-extrabold">{st.label}</p>
-                  <p className={`text-[10px] ${uiStyle === st.id ? 'text-white/85' : 'text-slate-500'}`}>
-                    {st.desc}
+                  <RefreshCw className="h-3 w-3" />
+                  Reset to Default
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    Color Theme &amp; Custom Picker
                   </p>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Layout Density</p>
-              <div className="grid grid-cols-3 gap-1.5">
-                {LAYOUT_DENSITIES.map((d) => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() => {
-                      playTap();
-                      setDensity(d.id);
-                    }}
-                    className={`min-h-[40px] rounded-xl px-2 py-1.5 border text-center transition ${
-                      density === d.id
-                        ? 'madss-gradient text-white border-transparent shadow-sm'
-                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
-                    }`}
-                  >
-                    <p className="text-[11px] font-extrabold">{d.label}</p>
-                    <p className={`text-[9px] ${density === d.id ? 'text-white/80' : 'text-slate-500'}`}>
-                      {d.desc}
-                    </p>
-                  </button>
-                ))}
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
+                    <span>Custom:</span>
+                    <input
+                      type="color"
+                      value={customAccentHex}
+                      onChange={(e) => setCustomAccentHex(e.target.value)}
+                      className="h-6 w-8 rounded border border-slate-300 dark:border-slate-700 bg-transparent cursor-pointer"
+                    />
+                    <span className="font-mono text-[10px] uppercase">{customAccentHex}</span>
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {FUTURISTIC_ACCENTS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        playTap();
+                        setAccent(item.id);
+                      }}
+                      className={`rounded-xl p-2 border text-center transition ${
+                        accent === item.id
+                          ? 'border-cyan-500 ring-2 ring-cyan-500/30 bg-slate-50 dark:bg-slate-800'
+                          : 'border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      <div className={`h-4 rounded-lg bg-gradient-to-r ${item.swatch} mb-1`} />
+                      <span className="text-[10px] font-bold block truncate">{item.label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Corner Style</p>
-              <div className="grid grid-cols-3 gap-1.5">
-                {CORNER_STYLES.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      playTap();
-                      setCornerStyle(c.id);
-                    }}
-                    className={`min-h-[40px] rounded-xl px-2 py-1.5 border text-xs font-extrabold transition ${
-                      cornerStyle === c.id
-                        ? 'madss-gradient text-white border-transparent shadow-sm'
-                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Layout Density</p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {LAYOUT_DENSITIES.map((d) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => {
+                          playTap();
+                          setDensity(d.id);
+                        }}
+                        className={`min-h-[40px] rounded-xl px-2 py-1.5 border text-center transition ${
+                          density === d.id
+                            ? 'madss-gradient text-white border-transparent shadow-sm'
+                            : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        <p className="text-[11px] font-extrabold">{d.label}</p>
+                        <p className={`text-[9px] ${density === d.id ? 'text-white/80' : 'text-slate-500'}`}>
+                          {d.desc}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Corner Style</p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {CORNER_STYLES.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          playTap();
+                          setCornerStyle(c.id);
+                        }}
+                        className={`min-h-[40px] rounded-xl px-2 py-1.5 border text-xs font-extrabold transition ${
+                          cornerStyle === c.id
+                            ? 'madss-gradient text-white border-transparent shadow-sm'
+                            : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Font Personality</p>
-              <div className="grid grid-cols-3 gap-1.5">
-                {FONT_PERSONALITIES.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => {
-                      playTap();
-                      setFontStyle(f.id);
-                    }}
-                    className={`min-h-[44px] rounded-xl px-2 py-1.5 border text-center transition ${
-                      fontStyle === f.id
-                        ? 'madss-gradient text-white border-transparent shadow-sm'
-                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
-                    }`}
-                  >
-                    <p className="text-[11px] font-extrabold">{f.label}</p>
-                    <p className={`text-[9px] truncate ${fontStyle === f.id ? 'text-white/80' : 'text-slate-500'}`}>
-                      {f.desc}
-                    </p>
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Chat Bubble Look</p>
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+                    {CHAT_BUBBLE_STYLES.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => {
+                          playTap();
+                          setChatBubbleStyle(b.id);
+                        }}
+                        className={`rounded-xl p-1.5 border text-center transition ${
+                          chatBubbleStyle === b.id
+                            ? 'border-cyan-500 ring-2 ring-cyan-500/30 bg-slate-50 dark:bg-slate-800'
+                            : 'border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        <div className={`h-3.5 rounded-md ${b.swatch} mb-1`} />
+                        <span className="text-[9px] font-bold block truncate">{b.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Entry Board Neon Color</p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {BOARD_NEON_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          playTap();
+                          setBoardNeon(opt.id);
+                        }}
+                        className={`rounded-xl p-1.5 border text-center transition bg-[#060913] text-white ${
+                          boardNeon === opt.id
+                            ? 'ring-2 ring-cyan-400 scale-[1.03]'
+                            : 'border-slate-700 opacity-85 hover:opacity-100'
+                        }`}
+                      >
+                        <div className={`h-3 rounded-full ${opt.swatch} mb-1`} />
+                        <span className="text-[9px] font-bold block truncate">{opt.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Chat Bubble Look</p>
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-                {CHAT_BUBBLE_STYLES.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => {
-                      playTap();
-                      setChatBubbleStyle(b.id);
-                    }}
-                    className={`rounded-xl p-1.5 border text-center transition ${
-                      chatBubbleStyle === b.id
-                        ? 'border-cyan-500 ring-2 ring-cyan-500/30 bg-slate-50 dark:bg-slate-800'
-                        : 'border-slate-200 dark:border-slate-800'
-                    }`}
-                  >
-                    <div className={`h-3.5 rounded-md ${b.swatch} mb-1`} />
-                    <span className="text-[9px] font-bold block truncate">{b.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Entry Board Neon Color</p>
-              <div className="grid grid-cols-3 gap-1.5">
-                {BOARD_NEON_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      playTap();
-                      setBoardNeon(opt.id);
-                    }}
-                    className={`rounded-xl p-1.5 border text-center transition bg-[#060913] text-white ${
-                      boardNeon === opt.id
-                        ? 'ring-2 ring-cyan-400 scale-[1.03]'
-                        : 'border-slate-700 opacity-85 hover:opacity-100'
-                    }`}
-                  >
-                    <div className={`h-3 rounded-full ${opt.swatch} mb-1`} />
-                    <span className="text-[9px] font-bold block truncate">{opt.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">UI Glow Intensity</p>
-              <div className="grid grid-cols-3 gap-1.5">
-                {UI_GLOW_OPTIONS.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => {
-                      playTap();
-                      setUiGlow(g.id);
-                    }}
-                    className={`min-h-[44px] rounded-xl px-2 py-1.5 border text-xs font-extrabold transition ${
-                      uiGlow === g.id
-                        ? 'madss-gradient text-white border-transparent shadow-sm'
-                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
-                    }`}
-                  >
-                    {g.label}
-                  </button>
-                ))}
+              {/* Live Customization Mini Preview */}
+              <div className="rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="font-display text-xs font-extrabold">Live Interface Preview</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Your buttons, cards &amp; chat bubbles update instantly.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="madss-bubble-me text-white text-[11px] font-semibold px-3 py-1.5 rounded-2xl rounded-br-md shadow-sm">
+                    Hello Squad! ✨
+                  </span>
+                  <span className="madss-gradient text-white text-[11px] font-extrabold px-3 py-1.5 rounded-xl">
+                    Button
+                  </span>
+                </div>
               </div>
             </div>
           </div>
-
-          {/* Live Customization Mini Preview */}
-          <div className="rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 p-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
-              <p className="font-display text-xs font-extrabold">Live Interface Preview</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Your buttons, cards, typography &amp; chat bubbles update instantly.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="madss-bubble-me text-white text-[11px] font-semibold px-3 py-1.5 rounded-2xl rounded-br-md shadow-sm">
-                Hello Squad! ✨
-              </span>
-              <span className="madss-gradient text-white text-[11px] font-extrabold px-3 py-1.5 rounded-xl">
-                Button
-              </span>
-            </div>
-          </div>
-        </div>
+        </CustomizationLockGate>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-3">

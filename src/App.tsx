@@ -353,15 +353,15 @@ function AuthenticatedShell() {
   );
 
   const switchTab = (tab: TabId) => {
-    if (tab !== activeTab) {
-      playSwitch();
-      playScreenSwoosh();
-      triggerHaptic(8);
-      try {
-        window.scrollTo({ top: 0, behavior: 'auto' });
-      } catch {
-        // ignore scroll errors
-      }
+    playSwitch();
+    playScreenSwoosh();
+    triggerHaptic(8);
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    } catch {
+      // ignore scroll errors
     }
     setActiveTab(tab);
     setMoreDrawerOpen(false);

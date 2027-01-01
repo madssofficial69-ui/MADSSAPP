@@ -28,12 +28,11 @@ import { useSocial } from '../contexts/SocialContext';
 import {
   BOARD_NEON_OPTIONS,
   FUTURISTIC_ACCENTS,
-  FUTURISTIC_UI_STYLES,
-  UI_GLOW_OPTIONS,
   useTheme,
 } from '../contexts/ThemeContext';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { AvatarStudioModal } from '../components/AvatarStudioModal';
+import { CustomizationLockGate, useCustomizationLockState } from '../components/CustomizationLockGate';
 import { FollowRequestsPanel } from '../components/FollowRequestsPanel';
 import { RewardsShopPanel } from '../components/RewardsShopPanel';
 import { MemberBadgeChips } from '../components/DeveloperBadge';
@@ -85,19 +84,15 @@ interface MoreScreenProps {
 }
 
 export function MoreScreen({ members, posts, onOpenFeed, onOpenAdmin }: MoreScreenProps) {
-  const { profile, privateData, isAdmin, updateProfileAppearance, toggleBlockUser, logout } = useAuth();
+  const { profile, privateData, isAdmin, isSuperAdmin, hasUnlimitedCoins, updateProfileAppearance, toggleBlockUser, logout } = useAuth();
   const { follow } = useSocial();
   const {
     preference,
     setPreference,
     accent,
     setAccent,
-    uiStyle,
-    setUiStyle,
     boardNeon,
     setBoardNeon,
-    uiGlow,
-    setUiGlow,
   } = useTheme();
 
   const [tab, setTab] = useState<'posts' | 'saved' | 'shop' | 'edit'>('edit');
@@ -126,6 +121,7 @@ export function MoreScreen({ members, posts, onOpenFeed, onOpenAdmin }: MoreScre
   const [highlights, setHighlights] = useState<SavedHighlight[]>([]);
   const [copiedId, setCopiedId] = useState(false);
   const [avatarStudioOpen, setAvatarStudioOpen] = useState(false);
+  const customizationUnlocked = useCustomizationLockState();
   const [entryReplayKey, setEntryReplayKey] = useState(0);
   const [showEntryOverlay, setShowEntryOverlay] = useState(false);
   const entryAnim = getEntryAnimationDef(profile?.equippedEntry);
@@ -258,16 +254,18 @@ export function MoreScreen({ members, posts, onOpenFeed, onOpenAdmin }: MoreScre
           onDone={() => setShowEntryOverlay(false)}
         />
       )}
-      {isAdmin && onOpenAdmin && (
+      {(isAdmin || hasUnlimitedCoins) && onOpenAdmin && isAdmin && (
         <section className="rounded-2xl bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-orange-500/20 border border-amber-400/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <ShieldCheck className="h-5 w-5 text-amber-500 shrink-0" />
             <div className="min-w-0">
               <p className="text-xs font-extrabold text-slate-900 dark:text-amber-200">
-                Super Admin Access Enabled (∞ Coins)
+                {isSuperAdmin ? 'Owner Super Admin Access (∞ Coins)' : 'Admin Access Enabled (∞ Coins)'}
               </p>
               <p className="text-[11px] text-slate-600 dark:text-amber-100/80 truncate">
-                Manage accounts, donate coins, ban emails, or remove old test accounts.
+                {isSuperAdmin
+                  ? 'Manage accounts, donate coins, ban users & emails, and manage admins.'
+                  : 'Manage accounts and donate coins.'}
               </p>
             </div>
           </div>
@@ -342,12 +340,16 @@ export function MoreScreen({ members, posts, onOpenFeed, onOpenAdmin }: MoreScre
                 type="button"
                 onClick={() => {
                   playTap();
+                  if (!customizationUnlocked) {
+                    setTab('edit');
+                    return;
+                  }
                   setAvatarStudioOpen(true);
                 }}
                 className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl madss-gradient px-3 text-xs font-bold text-white shadow-sm"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                Character Studio
+                {customizationUnlocked ? <Sparkles className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                {customizationUnlocked ? 'Character Studio' : 'Character Studio (Locked)'}
               </button>
               {photoUrl && (
                 <button
@@ -695,6 +697,10 @@ export function MoreScreen({ members, posts, onOpenFeed, onOpenAdmin }: MoreScre
       )}
 
       {tab === 'edit' && (
+        <CustomizationLockGate
+          title="Profile & Appearance Customization Locked"
+          subtitle="Enter the customization password to customize profile look, banners, accents, or interface styles."
+        >
         <form
           onSubmit={handleSave}
           className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 space-y-5"
@@ -959,6 +965,7 @@ export function MoreScreen({ members, posts, onOpenFeed, onOpenAdmin }: MoreScre
             )}
           </div>
         </form>
+        </CustomizationLockGate>
       )}
 
       {/* ID Visibility (Public vs Private) */}
@@ -1076,11 +1083,15 @@ export function MoreScreen({ members, posts, onOpenFeed, onOpenAdmin }: MoreScre
       </section>
 
       {/* Futuristic Theme & UI Customizer */}
+      <CustomizationLockGate
+        title="App Theme & UI Customization Locked"
+        subtitle="Enter the customization password to customize theme mode, accent palette, or entry board neon colors."
+      >
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 space-y-4">
         <div>
           <h2 className="font-display text-lg font-bold">Futuristic UI &amp; Theme</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Customize light/dark mode, neon accent palette, Entry Board neon color, glow intensity, and HUD surface style
+            Customize light/dark mode, neon accent palette, and Entry Board neon color
           </p>
         </div>
         <div className="grid grid-cols-3 gap-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80">
@@ -1158,56 +1169,8 @@ export function MoreScreen({ members, posts, onOpenFeed, onOpenAdmin }: MoreScre
             ))}
           </div>
         </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Surface Style</p>
-            <div className="grid grid-cols-3 gap-2">
-              {FUTURISTIC_UI_STYLES.map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => {
-                    playTap();
-                    setUiStyle(st.id);
-                  }}
-                  className={`rounded-xl p-2.5 border text-left transition ${
-                    uiStyle === st.id
-                      ? 'madss-gradient text-white border-transparent shadow-sm'
-                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
-                  }`}
-                >
-                  <p className="text-xs font-extrabold">{st.label}</p>
-                  <p className={`text-[10px] ${uiStyle === st.id ? 'text-white/85' : 'text-slate-500'}`}>{st.desc}</p>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <p className="text-xs font-bold text-slate-700 dark:text-slate-200">UI Glow Power</p>
-            <div className="grid grid-cols-3 gap-2">
-              {UI_GLOW_OPTIONS.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => {
-                    playTap();
-                    setUiGlow(g.id);
-                  }}
-                  className={`min-h-[48px] rounded-xl p-2 border text-xs font-extrabold transition ${
-                    uiGlow === g.id
-                      ? 'madss-gradient text-white border-transparent shadow-sm'
-                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800'
-                  }`}
-                >
-                  {g.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
       </section>
+      </CustomizationLockGate>
 
       {/* Blocked Users */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6">

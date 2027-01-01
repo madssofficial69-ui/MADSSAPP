@@ -87,10 +87,15 @@ import {
   createWrappedGroupKeys,
   decryptDmMessage,
   decryptDmPhoto,
+  decryptDmPhotoWithSharedRoom,
+  decryptDmWithSharedRoom,
   decryptGroupMessage,
   decryptGroupPhoto,
+  deriveGroupFallbackKey,
   encryptDmMessage,
   encryptDmPhoto,
+  encryptDmPhotoWithSharedRoom,
+  encryptDmWithSharedRoom,
   encryptGroupMessage,
   encryptGroupPhoto,
   ensureUserKeyPair,
@@ -237,6 +242,7 @@ export function ChatsScreen({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const anyFileInputRef = useRef<HTMLInputElement | null>(null);
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const typingTimerRef = useRef<number | null>(null);
   const lastTypingWriteRef = useRef<number>(0);
@@ -326,7 +332,7 @@ export function ChatsScreen({
     if (m.deleted) return '';
     if (m.isEncrypted) {
       if (decryptedMap[m.id] !== undefined) return decryptedMap[m.id];
-      return '🔒 Locked on sender device — ask them to resend or turn off Device-Only E2EE';
+      return '🔓 Decrypting encrypted message…';
     }
     return m.text;
   };
@@ -571,39 +577,103 @@ export function ChatsScreen({
     (async () => {
       const updates: Record<string, string> = {};
       const photoUpdates: Record<string, string> = {};
+      const otherPeerUid =
+        selectedChat.type === 'dm'
+          ? (selectedChat.participantIds.find((id) => id !== uid) ?? dmOtherMember?.uid ?? '')
+          : '';
+      const fallbackGroupKey =
+        selectedChat.type === 'group' ? await deriveGroupFallbackKey(selectedChat.id) : null;
+
       for (const m of encrypted) {
         if (!active) return;
         const aad = `${selectedChat.id}|${m.senderId}`;
         if (m.isEncrypted && m.ciphertext && m.iv) {
           let plain: string | null = null;
           if (selectedChat.type === 'dm') {
-            plain = await decryptDmMessage(
-              uid,
-              dmOtherMember?.e2eePublicKey ?? '',
-              m.ciphertext,
-              m.iv,
-              m.senderPub,
-              m.encVersion,
-              aad
-            );
-          } else if (selectedChat.type === 'group' && groupRoomKey) {
-            plain = await decryptGroupMessage(groupRoomKey, m.ciphertext, m.iv, aad);
+            if (m.encVersion === 4) {
+              plain = await decryptDmWithSharedRoom(
+                uid,
+                otherPeerUid,
+                selectedChat.id,
+                m.ciphertext,
+                m.iv,
+                aad
+              );
+            }
+            if (plain === null) {
+              plain = await decryptDmMessage(
+                uid,
+                dmOtherMember?.e2eePublicKey ?? '',
+                m.ciphertext,
+                m.iv,
+                m.senderPub,
+                m.encVersion,
+                aad
+              );
+            }
+            if (plain === null) {
+              plain = await decryptDmWithSharedRoom(
+                uid,
+                otherPeerUid,
+                selectedChat.id,
+                m.ciphertext,
+                m.iv,
+                aad
+              );
+            }
+          } else if (selectedChat.type === 'group') {
+            if (groupRoomKey) {
+              plain = await decryptGroupMessage(groupRoomKey, m.ciphertext, m.iv, aad);
+            }
+            if (plain === null && fallbackGroupKey) {
+              plain = await decryptGroupMessage(fallbackGroupKey, m.ciphertext, m.iv, aad);
+            }
           }
-          if (plain !== null) updates[m.id] = plain;
+          updates[m.id] =
+            plain !== null
+              ? plain
+              : '🔒 Encrypted on an earlier unbacked device — ask sender to resend';
         }
         if (m.encryptedPhoto && m.photoIv) {
           let photo: string | null = null;
           if (selectedChat.type === 'dm') {
-            photo = await decryptDmPhoto(
-              uid,
-              dmOtherMember?.e2eePublicKey ?? '',
-              m.encryptedPhoto,
-              m.photoIv,
-              m.senderPub,
-              aad
-            );
-          } else if (selectedChat.type === 'group' && groupRoomKey) {
-            photo = await decryptGroupPhoto(groupRoomKey, m.encryptedPhoto, m.photoIv, aad);
+            if (m.encVersion === 4) {
+              photo = await decryptDmPhotoWithSharedRoom(
+                uid,
+                otherPeerUid,
+                selectedChat.id,
+                m.encryptedPhoto,
+                m.photoIv,
+                aad
+              );
+            }
+            if (!photo) {
+              photo = await decryptDmPhoto(
+                uid,
+                dmOtherMember?.e2eePublicKey ?? '',
+                m.encryptedPhoto,
+                m.photoIv,
+                m.senderPub,
+                aad
+              );
+            }
+            if (!photo) {
+              photo = await decryptDmPhotoWithSharedRoom(
+                uid,
+                otherPeerUid,
+                selectedChat.id,
+                m.encryptedPhoto,
+                m.photoIv,
+                aad
+              );
+            }
+          } else if (selectedChat.type === 'group') {
+            if (groupRoomKey) {
+              photo = await decryptGroupPhoto(groupRoomKey, m.encryptedPhoto, m.photoIv, aad);
+            }
+            if (!photo && fallbackGroupKey) {
+              photo = await decryptGroupPhoto(fallbackGroupKey, m.encryptedPhoto, m.photoIv, aad);
+            }
           }
           if (photo) photoUpdates[m.id] = photo;
         }
@@ -618,11 +688,14 @@ export function ChatsScreen({
     return () => {
       active = false;
     };
-  }, [uid, selectedChat?.id, selectedChat?.type, messages, dmOtherMember?.e2eePublicKey, groupRoomKey]);
+  }, [uid, selectedChat?.id, selectedChat?.type, selectedChat?.participantIds, messages, dmOtherMember?.uid, dmOtherMember?.e2eePublicKey, groupRoomKey]);
 
-  // Scroll to bottom & play receive chime when a new incoming message arrives
+  // Scroll only the inner timeline container (never yanking outer page viewport down)
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = timelineScrollRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: prevMsgCountRef.current > 0 ? 'smooth' : 'auto' });
+    }
     if (prevMsgCountRef.current > 0 && messages.length > prevMsgCountRef.current) {
       const latest = messages[messages.length - 1];
       if (latest && latest.senderId !== uid) playReceive();
@@ -818,9 +891,17 @@ export function ChatsScreen({
       let preview = (text || defaultPreview).slice(0, 200);
       const aad = `${selectedChat.id}|${profile.uid}`;
 
-      if (strictDeviceE2ee && selectedChat.type === 'dm' && dmOtherMember?.e2eePublicKey) {
+      const peerUidForDm =
+        selectedChat.type === 'dm'
+          ? (selectedChat.participantIds.find((id) => id !== profile.uid) ?? dmOtherMember?.uid ?? '')
+          : '';
+
+      if (selectedChat.type === 'dm') {
+        const useStrictEcdh = strictDeviceE2ee && Boolean(dmOtherMember?.e2eePublicKey);
         if (text) {
-          const enc = await encryptDmMessage(profile.uid, dmOtherMember.e2eePublicKey, text, aad);
+          const enc = useStrictEcdh && dmOtherMember?.e2eePublicKey
+            ? await encryptDmMessage(profile.uid, dmOtherMember.e2eePublicKey, text, aad)
+            : await encryptDmWithSharedRoom(profile.uid, peerUidForDm, selectedChat.id, text, aad);
           if (enc) {
             encFields = {
               ...encFields,
@@ -835,12 +916,14 @@ export function ChatsScreen({
           }
         }
         if (photoDataUrl) {
-          const encPhoto = await encryptDmPhoto(profile.uid, dmOtherMember.e2eePublicKey, photoDataUrl, aad);
+          const encPhoto = useStrictEcdh && dmOtherMember?.e2eePublicKey
+            ? await encryptDmPhoto(profile.uid, dmOtherMember.e2eePublicKey, photoDataUrl, aad)
+            : await encryptDmPhotoWithSharedRoom(profile.uid, peerUidForDm, selectedChat.id, photoDataUrl, aad);
           if (encPhoto && encPhoto.encryptedPhoto.length <= 520000) {
             encFields = {
               ...encFields,
               isEncrypted: true,
-              encVersion: 3,
+              encVersion: encPhoto.encVersion,
               encryptedPhoto: encPhoto.encryptedPhoto,
               photoIv: encPhoto.photoIv,
               senderPub: encPhoto.senderPub,
@@ -849,9 +932,9 @@ export function ChatsScreen({
             if (!text) preview = pendingMemeMeta ? '🔒 Encrypted meme' : '🔒 Encrypted photo';
           }
         }
-      } else if (strictDeviceE2ee && selectedChat.type === 'group') {
-        let activeKey = groupRoomKey;
-        if (!activeKey) {
+      } else if (selectedChat.type === 'group') {
+        let activeKey = strictDeviceE2ee ? groupRoomKey : await deriveGroupFallbackKey(selectedChat.id);
+        if (strictDeviceE2ee && !activeKey) {
           const participants = selectedChat.participantIds.map((id) => ({
             uid: id,
             publicKey: id === profile.uid ? profile.e2eePublicKey : memberMap.get(id)?.e2eePublicKey,
@@ -866,6 +949,9 @@ export function ChatsScreen({
               updatedAt: serverTimestamp(),
             }).catch(() => {});
           }
+        }
+        if (!activeKey) {
+          activeKey = await deriveGroupFallbackKey(selectedChat.id);
         }
         if (activeKey) {
           if (text) {
@@ -889,7 +975,7 @@ export function ChatsScreen({
               encFields = {
                 ...encFields,
                 isEncrypted: true,
-                encVersion: 3,
+                encVersion: encPhoto.encVersion,
                 encryptedPhoto: encPhoto.encryptedPhoto,
                 photoIv: encPhoto.photoIv,
                 senderPub: encPhoto.senderPub,
@@ -1692,7 +1778,10 @@ export function ChatsScreen({
               )}
 
               {/* Messages Timeline */}
-              <div className={`flex-1 overflow-y-auto p-4 space-y-3 ${activeWallpaper.className}`}>
+              <div
+                ref={timelineScrollRef}
+                className={`flex-1 overflow-y-auto overscroll-contain p-4 space-y-3 ${activeWallpaper.className}`}
+              >
                 {msgLoading ? (
                   <div className="space-y-3">
                     {[0, 1, 2].map((i) => (
@@ -2254,7 +2343,7 @@ export function ChatsScreen({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-0 sm:p-4"
+            className="fixed inset-0 z-50 overflow-y-auto overscroll-contain flex items-start sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-3 sm:p-4"
             onClick={() => setShowNewModal(false)}
           >
             <motion.form
@@ -2263,7 +2352,7 @@ export function ChatsScreen({
               exit={{ y: 24, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
               onSubmit={handleCreateChat}
-              className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 max-h-[85vh] overflow-y-auto"
+              className="my-auto w-full sm:max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 max-h-[calc(100dvh-2rem)] overflow-y-auto"
             >
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-lg font-bold">Start Conversation</h3>
@@ -2426,7 +2515,7 @@ export function ChatsScreen({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-0 sm:p-4"
+            className="fixed inset-0 z-50 overflow-y-auto overscroll-contain flex items-start sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm p-3 sm:p-4"
             onClick={() => setReportTarget(null)}
           >
             <motion.form
@@ -2435,7 +2524,7 @@ export function ChatsScreen({
               exit={{ y: 24, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
               onSubmit={handleSubmitReport}
-              className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4"
+              className="my-auto w-full sm:max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 max-h-[calc(100dvh-2rem)] overflow-y-auto"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -2525,7 +2614,7 @@ export function ChatsScreen({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-950/65 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4"
             onClick={() => setForwardMsg(null)}
           >
             <motion.div
@@ -2533,7 +2622,7 @@ export function ChatsScreen({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 20, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3"
+              className="my-auto w-full sm:max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3 max-h-[calc(100dvh-2rem)] overflow-y-auto"
             >
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-base font-bold">Forward Message</h3>
@@ -2648,14 +2737,14 @@ export function ChatsScreen({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowE2eeModal(false)}
-            className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-950/65 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4"
           >
             <motion.div
               initial={{ scale: 0.94, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.94, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-2xl"
+              className="my-auto w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">

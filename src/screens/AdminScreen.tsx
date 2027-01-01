@@ -36,6 +36,7 @@ import {
   type AppConfig,
 } from '../lib/moderation';
 import { AvatarBadge } from '../components/AvatarBadge';
+import { CustomizationLockGate } from '../components/CustomizationLockGate';
 import { playCoin, playSuccessFanfare, playTap } from '../lib/sounds';
 import { formatRoleLabel, getSectionOption, type ClassMember, type SafetyReport } from '../lib/types';
 
@@ -56,6 +57,8 @@ export function AdminScreen({ members }: AdminScreenProps) {
     profile,
     isAdmin,
     isSuperAdmin,
+    canBanEmails,
+    canManageAdmins,
     banMember,
     unbanMember,
     donateCoinsToMember,
@@ -120,7 +123,7 @@ export function AdminScreen({ members }: AdminScreenProps) {
   }, [isAdmin, tab]);
 
   useEffect(() => {
-    if (!isAdmin || tab !== 'emails') return;
+    if (!canBanEmails || tab !== 'emails') return;
     const q = query(collection(db, 'bannedEmails'), limit(100));
     const unsub = onSnapshot(
       q,
@@ -138,7 +141,7 @@ export function AdminScreen({ members }: AdminScreenProps) {
       }
     );
     return unsub;
-  }, [isAdmin, tab]);
+  }, [canBanEmails, tab]);
 
   useEffect(() => {
     if (!isAdmin || !profile?.classId || tab !== 'reports') return;
@@ -402,14 +405,16 @@ export function AdminScreen({ members }: AdminScreenProps) {
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 border border-amber-400/40 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
               <Crown className="h-3 w-3" />
-              {isSuperAdmin ? 'Super Admin Console' : 'Admin Console'}
+              {isSuperAdmin ? 'Owner Super Admin Console' : 'Granted Admin Console'}
             </div>
             <h1 className="font-display text-2xl font-extrabold tracking-tight flex items-center gap-2">
               <ShieldCheck className="h-6 w-6 text-amber-400" />
-              MEHTAMEDIA Admin
+              MADSSAPP Admin
             </h1>
             <p className="text-xs text-slate-300">
-              Unlimited Coins active · Donate coins to anyone, ban/unban accounts &amp; manage live announcements.
+              {isSuperAdmin
+                ? 'Owner privileges: ∞ Unlimited Coins · Ban Users · Ban Gmail/Email · Make Admin · Live Report Alerts.'
+                : 'Granted Admin privileges: Donate coins, ban/unban members, and review class reports.'}
             </p>
           </div>
           <div className="rounded-2xl bg-amber-400/15 border border-amber-400/40 px-4 py-2.5 text-right">
@@ -450,7 +455,7 @@ export function AdminScreen({ members }: AdminScreenProps) {
       <div className="flex flex-wrap items-center gap-2">
         {[
           { id: 'members' as const, label: 'Members & Coins', icon: Users },
-          { id: 'emails' as const, label: 'Email Bans', icon: MailX },
+          ...(canBanEmails ? [{ id: 'emails' as const, label: 'Email Bans', icon: MailX }] : []),
           { id: 'banner' as const, label: 'Global Banner', icon: Megaphone },
           { id: 'reports' as const, label: 'Reports', icon: ShieldAlert },
         ].map((t) => {
@@ -480,7 +485,8 @@ export function AdminScreen({ members }: AdminScreenProps) {
       {/* Members Tab: Donate Coins + Ban/Unban + Delete + Make Admin */}
       {tab === 'members' && (
         <div className="space-y-3">
-          {/* Danger Zone: Purge Non-Admin Member Accounts */}
+          {/* Danger Zone: Purge Non-Admin Member Accounts (Owner Only) */}
+          {isSuperAdmin && (
           <div className="rounded-2xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/70 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-xs font-extrabold text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
@@ -523,6 +529,7 @@ export function AdminScreen({ members }: AdminScreenProps) {
               </button>
             )}
           </div>
+          )}
 
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -594,7 +601,7 @@ export function AdminScreen({ members }: AdminScreenProps) {
                       </div>
                     </div>
 
-                    {isSuperAdmin && !isSelf && (
+                    {canManageAdmins && !isSelf && (
                       <button
                         type="button"
                         disabled={busyId === `adm_${m.uid}`}
@@ -708,8 +715,8 @@ export function AdminScreen({ members }: AdminScreenProps) {
         </div>
       )}
 
-      {/* Email Bans Tab */}
-      {tab === 'emails' && (
+      {/* Email Bans Tab (Owner Only) */}
+      {tab === 'emails' && canBanEmails && (
         <div className="space-y-4">
           <form
             onSubmit={handleBanEmail}
@@ -782,8 +789,12 @@ export function AdminScreen({ members }: AdminScreenProps) {
         </div>
       )}
 
-      {/* Global Announcement Banner Tab */}
+      {/* Global Announcement Banner Tab (Password-Protected App Customization) */}
       {tab === 'banner' && (
+        <CustomizationLockGate
+          title="Global Banner Customization Locked"
+          subtitle="Enter the customization password to edit or publish the global banner across MADSSAPP."
+        >
         <form
           onSubmit={handleSaveBanner}
           className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4"
@@ -809,7 +820,7 @@ export function AdminScreen({ members }: AdminScreenProps) {
             maxLength={300}
             value={config.announcementText}
             onChange={(e) => setConfig((c) => ({ ...c, announcementText: e.target.value }))}
-            placeholder="Write a message shown to all users at the top of MEHTAMEDIA..."
+            placeholder="Write a message shown to all users at the top of MADSSAPP..."
             className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
           />
 
@@ -849,6 +860,7 @@ export function AdminScreen({ members }: AdminScreenProps) {
             </button>
           </div>
         </form>
+        </CustomizationLockGate>
       )}
 
       {/* Safety Reports Tab */}

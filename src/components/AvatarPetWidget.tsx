@@ -52,7 +52,7 @@ import {
 } from '../lib/sounds';
 
 export function AvatarPetWidget({ compact = false }: { compact?: boolean }) {
-  const { profile, isAdmin, spendCoins, updateProfileAppearance } = useAuth();
+  const { profile, isAdmin, hasUnlimitedCoins, spendCoins, updateProfileAppearance } = useAuth();
   const uid = profile?.uid ?? '';
   const [pet, setPet] = useState<PetState>(() => loadPetState(uid));
   const [msg, setMsg] = useState('');
@@ -129,7 +129,7 @@ export function AvatarPetWidget({ compact = false }: { compact?: boolean }) {
 
   const handleFeed = async () => {
     const amt = safeFeedCoins;
-    if (!isAdmin && (profile?.coins ?? 0) < amt) {
+    if (!hasUnlimitedCoins && (profile?.coins ?? 0) < amt) {
       setMsg(`Need ${amt} coins to feed ${pet.nickname}!`);
       return;
     }

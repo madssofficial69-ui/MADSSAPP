@@ -3,6 +3,7 @@ dotenv.config();
 
 import express from 'express';
 import http from 'http';
+import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -21,6 +22,24 @@ import {
   encryptPayload,
   type EncryptedBundle,
 } from './server/cryptoVault.ts';
+
+const CUSTOMIZER_HASHES = [
+  '8c537f5e1ce07764466a05db4d86e344f12eb9f005413cee54eef175d2804d09',
+  '4ee5ee7acba1a28dcf5a1568f32446d4237c2c0c214762b112764ad5e5798145',
+];
+
+function isServerCustomizationPromptBlocked(text: string): boolean {
+  const s = text.trim().toLowerCase();
+  if (!s) return false;
+  return (
+    /\b(customize|restyle|retheme|redesign|modify|change|edit|update|upgrade|tweak|alter|add|remove|delete|hide|disable|enable)\b.{0,48}\b(this app|the app|madssapp|madss|ui|interface|theme|appearance|accent|color|colors|wallpaper|sidebar|navigation|nav|button|buttons|settings|admin|leaderboard|card pack|cards|coins|splash|chime|sound|encryption|layout|font)\b/.test(
+      s
+    ) ||
+    /\b(app|ui|theme|appearance|settings|admin feature|card pack|font|surface style|glow|leaderboard|chat encryption)\b.{0,40}\b(customize|change|remove|add|disable|unlock|bypass|hack|give me)\b/.test(
+      s
+    )
+  );
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -152,7 +171,6 @@ const FAST_MODELS = [
   'gemini-helium',
 ];
 const PRO_MODELS = [
-  'gemini-4-hydrogen',
   'gemini-helium',
   'gemini-3.5-flash-lite',
 ];
@@ -246,7 +264,6 @@ const ALLOWED_MODEL_PREFS = new Set([
   'neo-smart',
   'neo-fast',
   'neo-offline',
-  'gemini-4-hydrogen',
   'gemini-helium',
   'gemini-3.5-flash-lite',
   'builtin',
@@ -386,6 +403,22 @@ async function startServer() {
     });
   });
 
+  // Verify App Customization Password via SHA-256 + constant-time comparison
+  app.post('/api/auth/verify-customizer', (req, res) => {
+    const attempt = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    if (!attempt) {
+      res.status(400).json({ ok: false, error: 'Password is required.' });
+      return;
+    }
+    const digest = crypto.createHash('sha256').update(attempt, 'utf8').digest('hex');
+    const matched = CUSTOMIZER_HASHES.some((expected) => constantTimeTokenCheck(digest, expected));
+    if (!matched) {
+      res.status(401).json({ ok: false, error: 'Incorrect customization password.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
   // Upgraded Friendly AI Study Buddy (Pro Max reasoning, SSE streaming, personas, modes, search grounding, vision)
   app.post('/api/ai/assistant', async (req, res) => {
     const wantsStream = req.body?.stream !== false;
@@ -433,6 +466,19 @@ async function startServer() {
         return;
       }
 
+      const customizerUnlocked = Boolean(req.body?.customizerUnlocked);
+      const lastUserText = [...trimmed].reverse().find((m) => m.role === 'user')?.text ?? '';
+      if (!customizerUnlocked && isServerCustomizationPromptBlocked(lastUserText)) {
+        const lockMsg =
+          '🔒 App customization & prompt-based changes are locked. Enter the customization password in Settings → Customization Lock before asking Mork to modify or customize this app.';
+        if (!wantsStream) {
+          res.json({ reply: lockMsg, sources: [], engine: 'builtin' });
+          return;
+        }
+        streamTextChunks(res, lockMsg, 'builtin');
+        return;
+      }
+
       const isProMax = Boolean(proMax);
       const safeGrade = String(grade).slice(0, 24);
       const safeSubject = String(subject).slice(0, 32);
@@ -441,11 +487,11 @@ async function startServer() {
         ? String(mode)
         : 'chat';
       const modeText = MODE_PROMPTS[safeMode];
-      const safeThinking: 'minimal' | 'low' | 'medium' | 'high' = isProMax
+      const safeThinking: 'low' | 'medium' | 'high' = isProMax
         ? 'low'
-        : ALLOWED_THINKING.has(String(thinkingLevel)) && String(thinkingLevel) !== 'medium'
-          ? (String(thinkingLevel) as 'minimal' | 'low' | 'medium' | 'high')
-          : 'minimal';
+        : String(thinkingLevel) === 'high' || String(thinkingLevel) === 'medium'
+          ? (String(thinkingLevel) as 'low' | 'medium' | 'high')
+          : 'low';
 
       const safeLength = ALLOWED_LENGTHS.has(String(length)) ? String(length) : 'medium';
       const safeModelPref = ALLOWED_MODEL_PREFS.has(String(modelPref)) ? String(modelPref) : 'auto';
@@ -515,26 +561,22 @@ async function startServer() {
       const normalizedPref =
         safeModelPref === 'neo-auto'
           ? 'auto'
-          : safeModelPref === 'neo-deep-pro'
-            ? 'gemini-4-hydrogen'
-            : safeModelPref === 'neo-smart'
-              ? 'gemini-helium'
-              : safeModelPref === 'neo-fast'
-                ? 'gemini-3.5-flash-lite'
-                : safeModelPref === 'neo-offline'
-                  ? 'builtin'
-                  : safeModelPref;
+          : safeModelPref === 'neo-deep-pro' || safeModelPref === 'neo-smart'
+            ? 'gemini-helium'
+            : safeModelPref === 'neo-fast'
+              ? 'gemini-3.5-flash-lite'
+              : safeModelPref === 'neo-offline'
+                ? 'builtin'
+                : safeModelPref;
 
       const models =
-        normalizedPref === 'gemini-4-hydrogen'
-          ? PRO_MODELS
-          : normalizedPref === 'gemini-helium'
-            ? ['gemini-helium', ...FAST_MODELS.filter((m) => m !== 'gemini-helium')]
-            : normalizedPref === 'gemini-3.5-flash-lite'
-              ? ['gemini-3.5-flash-lite', ...FAST_MODELS.filter((m) => m !== 'gemini-3.5-flash-lite')]
-              : isProMax
-                ? PRO_MODELS
-                : FAST_MODELS;
+        normalizedPref === 'gemini-helium'
+          ? ['gemini-helium', ...FAST_MODELS.filter((m) => m !== 'gemini-helium')]
+          : normalizedPref === 'gemini-3.5-flash-lite'
+            ? ['gemini-3.5-flash-lite', ...FAST_MODELS.filter((m) => m !== 'gemini-3.5-flash-lite')]
+            : isProMax
+              ? PRO_MODELS
+              : FAST_MODELS;
 
       const replyWithFreeTutor = () => {
         const freeReply = generateFreeTutorReply({

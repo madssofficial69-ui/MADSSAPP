@@ -1,9 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Atom,
+  Award,
   Beaker,
   Bot,
+  CheckCircle2,
+  ClipboardCheck,
   Dna,
   FlaskConical,
   GraduationCap,
@@ -14,19 +17,32 @@ import {
   Sparkles,
   Sun,
   Waves,
+  X,
+  XCircle,
   Zap,
 } from 'lucide-react';
-import { playCorrect, playSwitch, playTap } from '../lib/sounds';
+import { useAuth } from '../contexts/AuthContext';
+import { playCorrect, playSwitch, playTap, playVictory, playWrong } from '../lib/sounds';
+import {
+  computeDisciplinePercent,
+  emptyLabGradebook,
+  getLabQuestions,
+  getLetterGrade,
+  gradeNumberToBand,
+  loadLabGradebook,
+  saveLabGradebook,
+  type GradeBand,
+  type LabDiscipline,
+  type LabGradebook,
+} from '../lib/labGrading';
 import { Chemistry3DChamber } from './Chemistry3DChamber';
 
 interface ScienceLabScreenProps {
   onAskMork: (prompt: string) => void;
 }
 
-type LabDiscipline = 'physics' | 'chemistry' | 'biology';
-type GradeBand = 'g1_3' | 'g4_5' | 'g6_8' | 'g9_10' | 'g11_12';
-
 const GRADE_STORAGE_KEY = 'madss_lab_grade_band';
+const GRADE_NUM_STORAGE_KEY = 'madss_lab_grade_number';
 
 const GRADE_OPTIONS: Array<{ id: GradeBand; label: string; short: string; focus: string; kitName: string }> = [
   { id: 'g1_3', label: 'Grades 1–3', short: 'G1–3', focus: 'Fun visuals & simple discoveries', kitName: 'Kitchen Magic Kit' },
@@ -796,7 +812,15 @@ const BIO_GRADE_EXPERIMENTS: Record<GradeBand, BioExperimentPreset[]> = {
 // =========================================================================
 // PHYSICS BENCH (Projectile, Pendulum, Ohm's Law Circuit, Wave Scope)
 // =========================================================================
-function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: string) => void }) {
+function PhysicsBench({
+  grade,
+  onAskMork,
+  onPracticalAction,
+}: {
+  grade: GradeBand;
+  onAskMork: (q: string) => void;
+  onPracticalAction: () => void;
+}) {
   const [tool, setTool] = useState<'projectile' | 'pendulum' | 'circuit' | 'wave'>('projectile');
   const [activeExpTitle, setActiveExpTitle] = useState<string>('');
 
@@ -821,7 +845,7 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
   const [amp, setAmp] = useState(34);
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const applyPhysPreset = (p: PhysExperimentPreset) => {
+  const applyPhysPreset = (p: PhysExperimentPreset, record = false) => {
     setTool(p.tool);
     setActiveExpTitle(p.title);
     if (p.angle !== undefined) setAngle(p.angle);
@@ -834,11 +858,12 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
     if (p.freq !== undefined) setFreq(p.freq);
     if (p.amp !== undefined) setAmp(p.amp);
     if (p.tool === 'projectile') setLaunchCount((c) => c + 1);
+    if (record) onPracticalAction();
   };
 
   useEffect(() => {
     const first = PHYS_GRADE_EXPERIMENTS[grade][0];
-    if (first) applyPhysPreset(first);
+    if (first) applyPhysPreset(first, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grade]);
 
@@ -1119,7 +1144,7 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
               <button
                 key={`${grade}-${exp.title}`}
                 type="button"
-                onClick={() => { playCorrect(); applyPhysPreset(exp); }}
+                onClick={() => { playCorrect(); applyPhysPreset(exp, true); }}
                 className={`rounded-xl p-2.5 text-left border transition-all ${
                   active
                     ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
@@ -1255,7 +1280,7 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => { playCorrect(); setLaunchCount((c) => c + 1); }}
+                onClick={() => { playCorrect(); setLaunchCount((c) => c + 1); onPracticalAction(); }}
                 className="flex-1 h-11 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
               >
                 <Play className="h-3.5 w-3.5" /> Launch &amp; Watch
@@ -1425,7 +1450,15 @@ function PhysicsBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
 // =========================================================================
 // CHEMISTRY BENCH (Mix-Anything Sandbox + Periodic Explorer)
 // =========================================================================
-function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: string) => void }) {
+function ChemistryBench({
+  grade,
+  onAskMork,
+  onPracticalAction,
+}: {
+  grade: GradeBand;
+  onAskMork: (q: string) => void;
+  onPracticalAction: () => void;
+}) {
   const [tool, setTool] = useState<'sandbox' | 'periodic'>('sandbox');
   const [subA, setSubA] = useState<Substance>(SUBSTANCES[1]); // Vinegar
   const [subB, setSubB] = useState<Substance>(SUBSTANCES[2]); // Baking Soda
@@ -1647,6 +1680,7 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
                   setActiveExpTitle(exp.title);
                   setReactionStarted(true);
                   setMixSeed((n) => n + 1);
+                  onPracticalAction();
                   playCorrect();
                 }}
                 className={`rounded-xl p-2.5 text-left border transition-all ${
@@ -1781,6 +1815,7 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
                   setActiveExpTitle('');
                   setReactionStarted(true);
                   setMixSeed((s) => s + 1);
+                  onPracticalAction();
                   playCorrect();
                 }}
                 className="inline-flex items-center gap-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1.5 text-[11px] font-extrabold"
@@ -1843,6 +1878,7 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
               onClick={() => {
                 setReactionStarted(true);
                 setMixSeed((n) => n + 1);
+                onPracticalAction();
                 playCorrect();
               }}
               className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 via-cyan-500 to-blue-600 hover:brightness-110 active:scale-[0.98] text-white font-black text-sm sm:text-base shadow-xl flex items-center justify-center gap-2 cursor-pointer transition-all"
@@ -1867,6 +1903,7 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
                     setActiveExpTitle(exp.title);
                     setReactionStarted(true);
                     setMixSeed((n) => n + 1);
+                    onPracticalAction();
                     playCorrect();
                   }}
                   className="rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-cyan-300 border border-blue-200 dark:border-blue-800 px-2.5 py-1 text-[10px] font-bold hover:bg-blue-100 dark:hover:bg-blue-900/60"
@@ -1941,7 +1978,15 @@ function ChemistryBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q:
 // =========================================================================
 // BIOLOGY BENCH (Cell Microscope, Live Heart ECG, Photosynthesis, DNA Lab)
 // =========================================================================
-function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: string) => void }) {
+function BiologyBench({
+  grade,
+  onAskMork,
+  onPracticalAction,
+}: {
+  grade: GradeBand;
+  onAskMork: (q: string) => void;
+  onPracticalAction: () => void;
+}) {
   const [tool, setTool] = useState<'cell' | 'heart' | 'photo' | 'dna'>('cell');
   const [cellKind, setCellKind] = useState<CellKind>('plant');
   const [selectedOrg, setSelectedOrg] = useState<Organelle>(ORGANELLES[0]);
@@ -1955,7 +2000,7 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
   const ecgRef = useRef<HTMLCanvasElement | null>(null);
   const photoRef = useRef<HTMLCanvasElement | null>(null);
 
-  const applyBioPreset = (p: BioExperimentPreset) => {
+  const applyBioPreset = (p: BioExperimentPreset, record = false) => {
     setTool(p.tool);
     setActiveExpTitle(p.title);
     if (p.cellKind) setCellKind(p.cellKind);
@@ -1964,11 +2009,13 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
     if (p.co2 !== undefined) setCo2(p.co2);
     if (p.water !== undefined) setWater(p.water);
     if (p.dnaInput) setDnaInput(p.dnaInput);
+    if (record) onPracticalAction();
   };
 
   useEffect(() => {
     const first = BIO_GRADE_EXPERIMENTS[grade][0];
-    if (first) applyBioPreset(first);
+    if (first) applyBioPreset(first, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grade]);
 
   const visibleOrganelles = useMemo(() => ORGANELLES.filter((o) => o.in.includes(cellKind)), [cellKind]);
@@ -2135,7 +2182,7 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
               <button
                 key={`${grade}-${exp.title}`}
                 type="button"
-                onClick={() => { playCorrect(); applyBioPreset(exp); }}
+                onClick={() => { playCorrect(); applyBioPreset(exp, true); }}
                 className={`rounded-xl p-2.5 text-left border transition-all ${
                   active
                     ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
@@ -2363,35 +2410,159 @@ function BiologyBench({ grade, onAskMork }: { grade: GradeBand; onAskMork: (q: s
 }
 
 // =========================================================================
-// MAIN SCIENCE LAB SCREEN
+// MAIN SCIENCE LAB SCREEN + GRADE 1-12 & LAB GRADING SYSTEM
 // =========================================================================
 export function ScienceLabScreen({ onAskMork }: ScienceLabScreenProps) {
+  const { awardXpAndCoins } = useAuth();
   const [discipline, setDiscipline] = useState<LabDiscipline>('chemistry');
-  const [grade, setGrade] = useState<GradeBand>(() => {
+  const [gradeNumber, setGradeNumber] = useState<number>(() => {
     try {
-      const saved = window.localStorage.getItem(GRADE_STORAGE_KEY) as GradeBand | null;
-      if (saved && GRADE_OPTIONS.some((g) => g.id === saved)) return saved;
+      const savedNum = Number(window.localStorage.getItem(GRADE_NUM_STORAGE_KEY) || 0);
+      if (savedNum >= 1 && savedNum <= 12) return savedNum;
+      const savedBand = window.localStorage.getItem(GRADE_STORAGE_KEY) as GradeBand | null;
+      if (savedBand === 'g1_3') return 2;
+      if (savedBand === 'g4_5') return 5;
+      if (savedBand === 'g6_8') return 7;
+      if (savedBand === 'g9_10') return 10;
+      if (savedBand === 'g11_12') return 12;
     } catch {
       // ignore
     }
-    return 'g6_8';
+    return 7;
   });
+  const grade = gradeNumberToBand(gradeNumber);
 
-  const handleSelectGrade = (next: GradeBand) => {
+  const [gradebook, setGradebook] = useState<LabGradebook>(() => loadLabGradebook());
+  const [examOpen, setExamOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [examDiscipline, setExamDiscipline] = useState<LabDiscipline>('chemistry');
+  const [examIdx, setExamIdx] = useState(0);
+  const [selectedAns, setSelectedAns] = useState<number | null>(null);
+  const [examCorrect, setExamCorrect] = useState(0);
+  const [examDone, setExamDone] = useState(false);
+
+  const handleSelectGradeNumber = (num: number) => {
     playTap();
-    setGrade(next);
+    setGradeNumber(num);
+    const band = gradeNumberToBand(num);
     try {
-      window.localStorage.setItem(GRADE_STORAGE_KEY, next);
+      window.localStorage.setItem(GRADE_NUM_STORAGE_KEY, String(num));
+      window.localStorage.setItem(GRADE_STORAGE_KEY, band);
     } catch {
       // ignore
     }
   };
 
+  const recordPracticalAction = useCallback((disc: LabDiscipline) => {
+    setGradebook((prev) => {
+      const next: LabGradebook = {
+        ...prev,
+        [disc]: {
+          ...prev[disc],
+          actionsDone: prev[disc].actionsDone + 1,
+          lastUpdatedAt: Date.now(),
+        },
+      };
+      saveLabGradebook(next);
+      return next;
+    });
+  }, []);
+
+  const openPracticalExam = (disc: LabDiscipline) => {
+    playTap();
+    setExamDiscipline(disc);
+    setExamIdx(0);
+    setSelectedAns(null);
+    setExamCorrect(0);
+    setExamDone(false);
+    setExamOpen(true);
+  };
+
+  const resetAllLabGrades = () => {
+    playTap();
+    const blank = emptyLabGradebook();
+    saveLabGradebook(blank);
+    setGradebook(blank);
+  };
+
   const activeGradeMeta = GRADE_OPTIONS.find((g) => g.id === grade) ?? GRADE_OPTIONS[2];
+  const examQuestions = useMemo(
+    () => getLabQuestions(examDiscipline, grade),
+    [examDiscipline, grade]
+  );
+
+  const subjectScores = useMemo(() => {
+    const map: Record<LabDiscipline, number | null> = {
+      chemistry: computeDisciplinePercent(gradebook.chemistry),
+      physics: computeDisciplinePercent(gradebook.physics),
+      biology: computeDisciplinePercent(gradebook.biology),
+    };
+    const gradedVals = Object.values(map).filter((v): v is number => v !== null);
+    const avgPct =
+      gradedVals.length > 0
+        ? Math.round(gradedVals.reduce((s, n) => s + n, 0) / gradedVals.length)
+        : null;
+    const totalExperiments =
+      gradebook.chemistry.actionsDone +
+      gradebook.physics.actionsDone +
+      gradebook.biology.actionsDone;
+    return { map, avgPct, totalExperiments };
+  }, [gradebook]);
+
+  const currentDiscScore = subjectScores.map[discipline];
+  const currentDiscGrade = currentDiscScore !== null ? getLetterGrade(currentDiscScore) : null;
+  const overallGrade =
+    subjectScores.avgPct !== null ? getLetterGrade(subjectScores.avgPct) : null;
+
+  const handleSubmitExamAnswer = (optIdx: number) => {
+    if (selectedAns !== null) return;
+    const currentQ = examQuestions[examIdx];
+    if (!currentQ) return;
+    setSelectedAns(optIdx);
+    if (optIdx === currentQ.correctIdx) {
+      playCorrect();
+      setExamCorrect((c) => c + 1);
+    } else {
+      playWrong();
+    }
+  };
+
+  const handleNextExamStep = () => {
+    if (selectedAns === null) return;
+    if (examIdx + 1 < examQuestions.length) {
+      playTap();
+      setExamIdx((i) => i + 1);
+      setSelectedAns(null);
+      return;
+    }
+    // Finish Practical Exam and compute grade
+    const pct = Math.round((examCorrect / Math.max(1, examQuestions.length)) * 100);
+    setGradebook((prev) => {
+      const existing = prev[examDiscipline];
+      const next: LabGradebook = {
+        ...prev,
+        [examDiscipline]: {
+          actionsDone: Math.max(1, existing.actionsDone),
+          quizScorePct: pct,
+          quizAttempts: existing.quizAttempts + 1,
+          lastUpdatedAt: Date.now(),
+        },
+      };
+      saveLabGradebook(next);
+      return next;
+    });
+    if (pct >= 60) {
+      playVictory();
+      const xpGain = pct >= 90 ? 45 : 25;
+      const coinsGain = pct >= 90 ? 25 : 12;
+      void awardXpAndCoins(xpGain, coinsGain).catch(() => {});
+    }
+    setExamDone(true);
+  };
 
   return (
     <div className="space-y-5 pb-10">
-      {/* Crisp High-Contrast Royal Blue Header + Grade Picker */}
+      {/* Crisp High-Contrast Royal Blue Header + Grade 1-12 Picker + Live Lab Gradebook */}
       <section className="rounded-3xl bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-700 border border-blue-400/50 text-white p-5 sm:p-6 shadow-lg space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -2401,33 +2572,92 @@ export function ScienceLabScreen({ onAskMork }: ScienceLabScreenProps) {
             <div>
               <h1 className="font-display text-2xl font-extrabold tracking-tight">MADSSLAB Science Lab</h1>
               <p className="text-xs text-blue-100">
-                Mix anything, launch experiments &amp; watch live animations matched to your grade
+                Grade {gradeNumber} ({activeGradeMeta.label}) · {activeGradeMeta.kitName}
               </p>
             </div>
           </div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-200 self-start">
-            <GraduationCap className="h-4 w-4 text-amber-300" />
-            <span>{activeGradeMeta.kitName} · {activeGradeMeta.focus}</span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openPracticalExam(discipline)}
+              className="min-h-[38px] rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-3.5 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm transition"
+            >
+              <ClipboardCheck className="h-4 w-4" />
+              Take Graded Practical ({discipline.charAt(0).toUpperCase() + discipline.slice(1)})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                setReportOpen(true);
+              }}
+              className="min-h-[38px] rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white px-3.5 text-xs font-extrabold inline-flex items-center gap-1.5 transition"
+            >
+              <Award className="h-4 w-4 text-amber-300" />
+              Report Card
+              {overallGrade && (
+                <span className="ml-1 rounded-md bg-emerald-400 text-slate-950 px-1.5 py-0.5 text-[10px] font-black">
+                  {overallGrade.letter} ({subjectScores.avgPct}%)
+                </span>
+              )}
+            </button>
           </div>
         </div>
 
-        {/* Grade selector */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/20">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-blue-100 mr-1">Your Grade:</span>
-          {GRADE_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => handleSelectGrade(opt.id)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
-                grade === opt.id
-                  ? 'bg-amber-400 text-slate-950 shadow-xs'
-                  : 'bg-white/15 hover:bg-white/25 text-white border border-white/20'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+        {/* Grade 1 - 12 Individual Selector */}
+        <div className="space-y-2 pt-2 border-t border-white/20">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-100 inline-flex items-center gap-1.5">
+              <GraduationCap className="h-3.5 w-3.5 text-amber-300" />
+              Select Grade (1–12):
+            </span>
+            <span className="text-[11px] font-semibold text-amber-200">
+              {activeGradeMeta.focus}
+            </span>
+          </div>
+          <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5">
+            {Array.from({ length: 12 }, (_, idx) => idx + 1).map((num) => (
+              <button
+                key={num}
+                type="button"
+                onClick={() => handleSelectGradeNumber(num)}
+                className={`min-h-[34px] rounded-xl text-xs font-extrabold transition ${
+                  gradeNumber === num
+                    ? 'bg-amber-400 text-slate-950 shadow-sm scale-[1.03]'
+                    : 'bg-white/15 hover:bg-white/25 text-white border border-white/20'
+                }`}
+              >
+                G{num}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Live Lab Grade Telemetry Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+          <div className="rounded-2xl bg-slate-950/35 border border-white/15 px-3 py-2">
+            <p className="text-[10px] uppercase tracking-wider text-blue-200 font-bold">Active Lab Grade</p>
+            <p className="text-sm font-extrabold mt-0.5">
+              {currentDiscGrade ? `${currentDiscGrade.letter} · ${currentDiscScore}%` : 'Not Graded Yet'}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-slate-950/35 border border-white/15 px-3 py-2">
+            <p className="text-[10px] uppercase tracking-wider text-blue-200 font-bold">Overall Lab GPA</p>
+            <p className="text-sm font-extrabold mt-0.5">
+              {overallGrade ? `${overallGrade.gpa.toFixed(1)} / 4.0 (${overallGrade.letter})` : 'Run Lab + Quiz'}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-slate-950/35 border border-white/15 px-3 py-2">
+            <p className="text-[10px] uppercase tracking-wider text-blue-200 font-bold">Experiments Done</p>
+            <p className="text-sm font-extrabold mt-0.5 tabular-nums">{subjectScores.totalExperiments} Runs</p>
+          </div>
+          <div className="rounded-2xl bg-slate-950/35 border border-white/15 px-3 py-2">
+            <p className="text-[10px] uppercase tracking-wider text-blue-200 font-bold">Practical Credit</p>
+            <p className="text-sm font-extrabold mt-0.5 tabular-nums">
+              {Math.min(100, Math.round((gradebook[discipline].actionsDone / 4) * 100))}% Done
+            </p>
+          </div>
         </div>
       </section>
 
@@ -2440,33 +2670,278 @@ export function ScienceLabScreen({ onAskMork }: ScienceLabScreenProps) {
         ].map((tab) => {
           const Icon = tab.icon;
           const active = discipline === tab.id;
+          const discPct = subjectScores.map[tab.id];
+          const discInfo = discPct !== null ? getLetterGrade(discPct) : null;
           return (
             <button
               key={tab.id}
               type="button"
               onClick={() => { playSwitch(); setDiscipline(tab.id); }}
-              className={`rounded-2xl p-3.5 text-left border transition flex items-center gap-3 ${
+              className={`rounded-2xl p-3.5 text-left border transition flex items-center justify-between gap-2 ${
                 active
                   ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
                   : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-400'
               }`}
             >
-              <div className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${active ? 'bg-white/20' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-300'}`}>
-                <Icon className="h-5 w-5" />
+              <div className="flex items-center gap-3 min-w-0">
+                <div className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${active ? 'bg-white/20' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-cyan-300'}`}>
+                  <Icon className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-extrabold truncate">{tab.label}</p>
+                  <p className={`text-[11px] truncate hidden sm:block ${active ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'}`}>{tab.desc}</p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="font-display text-sm font-extrabold truncate">{tab.label}</p>
-                <p className={`text-[11px] truncate hidden sm:block ${active ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'}`}>{tab.desc}</p>
-              </div>
+              {discInfo && (
+                <span className={`shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-black ${discInfo.badgeClass}`}>
+                  {discInfo.letter}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
 
       {/* Active Bench */}
-      {discipline === 'chemistry' && <ChemistryBench grade={grade} onAskMork={onAskMork} />}
-      {discipline === 'physics' && <PhysicsBench grade={grade} onAskMork={onAskMork} />}
-      {discipline === 'biology' && <BiologyBench grade={grade} onAskMork={onAskMork} />}
+      {discipline === 'chemistry' && (
+        <ChemistryBench
+          grade={grade}
+          onAskMork={onAskMork}
+          onPracticalAction={() => recordPracticalAction('chemistry')}
+        />
+      )}
+      {discipline === 'physics' && (
+        <PhysicsBench
+          grade={grade}
+          onAskMork={onAskMork}
+          onPracticalAction={() => recordPracticalAction('physics')}
+        />
+      )}
+      {discipline === 'biology' && (
+        <BiologyBench
+          grade={grade}
+          onAskMork={onAskMork}
+          onPracticalAction={() => recordPracticalAction('biology')}
+        />
+      )}
+
+      {/* Graded Lab Practical Exam Modal */}
+      {examOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm overflow-y-auto overscroll-contain flex items-start sm:items-center justify-center p-3 sm:p-4">
+          <div className="my-auto w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 sm:p-6 shadow-2xl space-y-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-cyan-300">
+                  Grade {gradeNumber} · {examDiscipline.toUpperCase()} PRACTICAL CHECK
+                </span>
+                <h2 className="font-display text-lg font-extrabold">Lab Practical Assessment</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExamOpen(false)}
+                aria-label="Close practical check"
+                className="h-9 w-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {!examDone ? (
+              (() => {
+                const q = examQuestions[examIdx];
+                if (!q) return null;
+                return (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-500">
+                      <span>Question {examIdx + 1} of {examQuestions.length}</span>
+                      <span>Score: {examCorrect}/{examQuestions.length}</span>
+                    </div>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                      {q.q}
+                    </p>
+                    <div className="space-y-2">
+                      {q.options.map((opt, oIdx) => {
+                        const picked = selectedAns === oIdx;
+                        const isCorrect = oIdx === q.correctIdx;
+                        let style = 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-blue-400';
+                        if (selectedAns !== null) {
+                          if (isCorrect) style = 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 text-emerald-900 dark:text-emerald-200';
+                          else if (picked) style = 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 text-rose-900 dark:text-rose-200';
+                        }
+                        return (
+                          <button
+                            key={oIdx}
+                            type="button"
+                            disabled={selectedAns !== null}
+                            onClick={() => handleSubmitExamAnswer(oIdx)}
+                            className={`w-full rounded-2xl border p-3 text-left text-xs font-bold flex items-center justify-between gap-2 transition ${style}`}
+                          >
+                            <span>{opt}</span>
+                            {selectedAns !== null && isCorrect && <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />}
+                            {selectedAns !== null && picked && !isCorrect && <XCircle className="h-4 w-4 text-rose-500 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {selectedAns !== null && (
+                      <div className="rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 p-3 space-y-2">
+                        <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                          {q.explanation}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleNextExamStep}
+                          className="w-full min-h-[40px] rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold"
+                        >
+                          {examIdx + 1 < examQuestions.length ? 'Next Question →' : 'Finish & Record Grade'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+              (() => {
+                const finalPct = subjectScores.map[examDiscipline] ?? 0;
+                const gradeInfo = getLetterGrade(finalPct);
+                return (
+                  <div className="space-y-4 text-center py-2">
+                    <div className={`mx-auto w-20 h-20 rounded-3xl flex flex-col items-center justify-center shadow-lg ${gradeInfo.badgeClass}`}>
+                      <span className="font-display text-3xl font-black">{gradeInfo.letter}</span>
+                      <span className="text-[11px] font-bold">{finalPct}%</span>
+                    </div>
+                    <div>
+                      <h3 className="font-display text-xl font-extrabold">{gradeInfo.summary}</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        Practical Exam: {examCorrect}/{examQuestions.length} correct · Lab runs logged: {gradebook[examDiscipline].actionsDone}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 justify-center">
+                      <button
+                        type="button"
+                        onClick={() => openPracticalExam(examDiscipline)}
+                        className="min-h-[38px] px-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold"
+                      >
+                        Retake Assessment
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExamOpen(false);
+                          onAskMork(`I just scored ${finalPct}% (${gradeInfo.letter}) on Grade ${gradeNumber} ${examDiscipline} lab practical! Give me a quick next tip.`);
+                        }}
+                        className="min-h-[38px] px-4 rounded-xl bg-blue-600 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+                      >
+                        <Bot className="h-3.5 w-3.5" />
+                        Review with Mork
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Full Lab Report Card Modal */}
+      {reportOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm overflow-y-auto overscroll-contain flex items-start sm:items-center justify-center p-3 sm:p-4">
+          <div className="my-auto w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 sm:p-6 shadow-2xl space-y-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-600 dark:text-cyan-300">
+                  GRADE {gradeNumber} ACADEMIC RECORD
+                </span>
+                <h2 className="font-display text-lg font-extrabold">MADSSLAB Official Report Card</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportOpen(false)}
+                aria-label="Close report card"
+                className="h-9 w-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-700 text-white p-4 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs text-blue-100 font-semibold">Cumulative Lab GPA</p>
+                <p className="font-display text-2xl font-black">
+                  {overallGrade ? `${overallGrade.gpa.toFixed(2)} · ${overallGrade.letter}` : '—'}
+                </p>
+                <p className="text-[11px] text-blue-100 mt-0.5">
+                  {overallGrade ? `${subjectScores.avgPct}% Average · ${overallGrade.summary}` : 'Run experiments & complete Practical Checks'}
+                </p>
+              </div>
+              <Award className="h-10 w-10 text-amber-300 shrink-0" />
+            </div>
+
+            <div className="space-y-2.5">
+              {(['chemistry', 'physics', 'biology'] as LabDiscipline[]).map((disc) => {
+                const rec = gradebook[disc];
+                const pct = subjectScores.map[disc];
+                const info = pct !== null ? getLetterGrade(pct) : null;
+                return (
+                  <div
+                    key={disc}
+                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 flex items-center justify-between gap-3"
+                  >
+                    <div>
+                      <p className="text-sm font-extrabold capitalize">{disc}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {rec.actionsDone} experiments · Practical exam:{' '}
+                        {rec.quizScorePct !== null ? `${rec.quizScorePct}%` : 'Not taken'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {info ? (
+                        <span className={`rounded-xl px-2.5 py-1 text-xs font-black ${info.badgeClass}`}>
+                          {info.letter} ({pct}%)
+                        </span>
+                      ) : (
+                        <span className="rounded-xl px-2.5 py-1 text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-500">
+                          Pending
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportOpen(false);
+                          setDiscipline(disc);
+                          openPracticalExam(disc);
+                        }}
+                        className="rounded-xl bg-blue-600 text-white px-2.5 py-1 text-[11px] font-bold"
+                      >
+                        Test
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={resetAllLabGrades}
+                className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline"
+              >
+                Reset Lab Grades
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportOpen(false)}
+                className="min-h-[38px] px-4 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-extrabold"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
