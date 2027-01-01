@@ -417,18 +417,114 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const signIn = useCallback(async (emailInput: string, password: string) => {
-    const email = emailInput.trim().toLowerCase();
-    if (!email || !email.includes('@') || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      throw new Error('Please enter a valid email address.');
-    }
-    const cred = await signInWithEmailAndPassword(auth, email, password);
-    const isBannedEmail = await checkIfEmailBanned(cred.user.email || email);
-    if (isBannedEmail) {
-      await signOut(auth);
-      throw new Error('This account has been permanently blocked from MEHTAMEDIA.');
-    }
-  }, [checkIfEmailBanned]);
+  const ensureUserProfileDocs = useCallback(
+    async (
+      user: User,
+      opts?: { role?: UserRole; section?: SectionColorId | string }
+    ) => {
+      const targetUid = user.uid;
+      const userRef = doc(db, 'users', targetUid);
+      const privRef = doc(db, 'userPrivate', targetUid);
+
+      let hasUser = false;
+      let hasPriv = false;
+      try {
+        const [userSnap, privSnap] = await Promise.all([getDoc(userRef), getDoc(privRef)]);
+        hasUser = userSnap.exists();
+        hasPriv = privSnap.exists();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, `users/${targetUid}`);
+      }
+
+      if (hasUser && hasPriv) return;
+
+      const rawName = (user.displayName || user.email?.split('@')[0] || 'MADSS Member').trim();
+      const safeName = rawName.slice(0, 40) || 'MADSS Member';
+      const chosenRole: UserRole =
+        opts?.role === 'teacher' || opts?.role === 'leader' ? opts.role : 'student';
+      const chosenSection = (opts?.section ?? 'Blue').trim().slice(0, 10) || 'Blue';
+
+      const batch = writeBatch(db);
+      const now = serverTimestamp();
+
+      if (!hasUser) {
+        batch.set(doc(db, 'classes', DEFAULT_SCHOOL_ID, 'members', targetUid), {
+          uid: targetUid,
+          displayName: safeName,
+          avatarId: 'indigo-owl' as AvatarId,
+          role: chosenRole,
+          section: chosenSection,
+          equippedMork: 'neko',
+          joinCode: DEFAULT_SCHOOL_JOIN_CODE,
+          joinedAt: now,
+        });
+
+        batch.set(userRef, {
+          uid: targetUid,
+          displayName: safeName,
+          avatarId: 'indigo-owl' as AvatarId,
+          role: chosenRole,
+          classId: DEFAULT_SCHOOL_ID,
+          grade: 'School',
+          section: chosenSection,
+          equippedMork: 'neko',
+          xp: 0,
+          level: 1,
+          coins: 0,
+          streak: 0,
+          lastStreakDate: '',
+          theme: 'system',
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      if (!hasPriv) {
+        batch.set(privRef, {
+          uid: targetUid,
+          email: (user.email ?? '').trim().toLowerCase().slice(0, 160),
+          blockedUserIds: [],
+          completedHomeworkIds: [],
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      try {
+        await batch.commit();
+        if (!hasUser) {
+          try {
+            window.localStorage.setItem(`madss_needs_setup_${targetUid}`, '1');
+          } catch {
+            // ignore
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${targetUid}`, true);
+      }
+    },
+    []
+  );
+
+  const signIn = useCallback(
+    async (emailInput: string, password: string) => {
+      const email = emailInput.trim().toLowerCase();
+      if (!email || !email.includes('@') || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new Error('Please enter a valid email address.');
+      }
+      if (!password) {
+        throw new Error('Please enter your password.');
+      }
+      const cred = await signInWithEmailAndPassword(auth, email, password);
+      const isBannedEmail = await checkIfEmailBanned(cred.user.email || email);
+      if (isBannedEmail) {
+        await signOut(auth);
+        throw new Error('This account has been permanently blocked from MADSSAPP.');
+      }
+      await ensureUserProfileDocs(cred.user);
+    },
+    [checkIfEmailBanned, ensureUserProfileDocs]
+  );
 
   const signUp = useCallback(
     async ({
@@ -452,6 +548,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       if (password.length < 6) {
         throw new Error('Password must be at least 6 characters.');
+      }
+      const isBannedEmail = await checkIfEmailBanned(email);
+      if (isBannedEmail) {
+        throw new Error('This account has been permanently blocked from MADSSAPP.');
       }
       const defaultName = email.split('@')[0] || 'Member';
       const cleanedName = (displayName ?? defaultName).trim().slice(0, 40) || defaultName;
@@ -514,112 +614,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.WRITE, `users/${newUid}`, true);
       }
     },
-    []
+    [checkIfEmailBanned]
   );
 
-  const signInWithGoogle = useCallback(async (opts?: {
-    loginHint?: string;
-    role?: UserRole;
-    section?: SectionColorId | string;
-  }) => {
-    const provider = new GoogleAuthProvider();
-    const customParams: Record<string, string> = { prompt: 'select_account' };
-    const cleanHint = (opts?.loginHint ?? '').trim().toLowerCase();
-    if (cleanHint && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanHint)) {
-      customParams.login_hint = cleanHint;
-    }
-    provider.setCustomParameters(customParams);
-    const cred = await signInWithPopup(auth, provider);
-    const gUser = cred.user;
-    const isBannedEmail = await checkIfEmailBanned(gUser.email);
-    if (isBannedEmail) {
-      await signOut(auth);
-      throw new Error('This Gmail account has been permanently blocked from MADSSAPP.');
-    }
-    const gUid = gUser.uid;
-    const userRef = doc(db, 'users', gUid);
-    const privRef = doc(db, 'userPrivate', gUid);
-
-    let hasUser = false;
-    let hasPriv = false;
-    try {
-      const [userSnap, privSnap] = await Promise.all([getDoc(userRef), getDoc(privRef)]);
-      hasUser = userSnap.exists();
-      hasPriv = privSnap.exists();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `users/${gUid}`);
-    }
-
-    const rawName = (gUser.displayName || gUser.email?.split('@')[0] || 'MADSS Member').trim();
-    const safeName = rawName.slice(0, 40) || 'MADSS Member';
-    const chosenRole: UserRole =
-      opts?.role === 'teacher' || opts?.role === 'leader' ? opts.role : 'student';
-    const chosenSection = (opts?.section ?? 'Blue').trim().slice(0, 10) || 'Blue';
-
-    if (!hasUser || !hasPriv) {
-      const batch = writeBatch(db);
-      const now = serverTimestamp();
-
-      if (!hasUser) {
-        batch.set(doc(db, 'classes', DEFAULT_SCHOOL_ID, 'members', gUid), {
-          uid: gUid,
-          displayName: safeName,
-          avatarId: 'indigo-owl' as AvatarId,
-          role: chosenRole,
-          section: chosenSection,
-          equippedMork: 'neko',
-          joinCode: DEFAULT_SCHOOL_JOIN_CODE,
-          joinedAt: now,
-        });
-
-        batch.set(userRef, {
-          uid: gUid,
-          displayName: safeName,
-          avatarId: 'indigo-owl' as AvatarId,
-          role: chosenRole,
-          classId: DEFAULT_SCHOOL_ID,
-          grade: 'School',
-          section: chosenSection,
-          equippedMork: 'neko',
-          xp: 0,
-          level: 1,
-          coins: 0,
-          streak: 0,
-          lastStreakDate: '',
-          theme: 'system',
-          createdAt: now,
-          updatedAt: now,
-        });
+  const signInWithGoogle = useCallback(
+    async (opts?: {
+      loginHint?: string;
+      role?: UserRole;
+      section?: SectionColorId | string;
+    }) => {
+      const provider = new GoogleAuthProvider();
+      const customParams: Record<string, string> = { prompt: 'select_account' };
+      const cleanHint = (opts?.loginHint ?? '').trim().toLowerCase();
+      if (cleanHint && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanHint)) {
+        customParams.login_hint = cleanHint;
       }
-
-      if (!hasPriv) {
-        batch.set(privRef, {
-          uid: gUid,
-          email: (gUser.email ?? '').trim().slice(0, 160),
-          blockedUserIds: [],
-          completedHomeworkIds: [],
-          createdAt: now,
-          updatedAt: now,
-        });
+      provider.setCustomParameters(customParams);
+      const cred = await signInWithPopup(auth, provider);
+      const gUser = cred.user;
+      const isBannedEmail = await checkIfEmailBanned(gUser.email);
+      if (isBannedEmail) {
+        await signOut(auth);
+        throw new Error('This Gmail account has been permanently blocked from MADSSAPP.');
       }
+      await ensureUserProfileDocs(gUser, {
+        role: opts?.role,
+        section: opts?.section,
+      });
+    },
+    [checkIfEmailBanned, ensureUserProfileDocs]
+  );
 
-      try {
-        await batch.commit();
-        if (!hasUser) {
-          try {
-            window.localStorage.setItem(`madss_needs_setup_${gUid}`, '1');
-          } catch {
-            // ignore
-          }
-        }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `users/${gUid}`, true);
-      }
+  const sendResetEmail = useCallback(async (emailInput: string) => {
+    const email = emailInput.trim().toLowerCase();
+    if (!email || !email.includes('@') || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error('Please enter a valid email address to reset your password.');
     }
-  }, [checkIfEmailBanned]);
-
-  const sendResetEmail = useCallback(async (email: string) => {
-    await sendPasswordResetEmail(auth, email.trim());
+    await sendPasswordResetEmail(auth, email);
   }, []);
 
   const logout = useCallback(async () => {
